@@ -5,7 +5,8 @@
 **Status:** Implemented, tested, packaged and installer-verified  
 **Date:** 2026-12-14  
 **Target:** Windows 10/11, 64-bit  
-**Repository:** https://github.com/Flu337/blackJack
+**Repository:** https://github.com/Flu337/blackJack  
+**Release:** https://github.com/Flu337/blackJack/releases/tag/v0.2.0
 
 ---
 
@@ -395,8 +396,10 @@ The installer source is the one-folder output. The installed launcher is named
 - [x] Installer built and tested in Russian and English.
 - [x] README and PROJECT_STATUS updated.
 - [x] Source ZIP built.
-- [ ] Changes committed and pushed to `origin/main`.
-- [ ] GitHub release `v0.2.0` published with all three assets.
+- [x] Changes committed and pushed to `origin/main`.
+- [x] GitHub release `v0.2.0` published with all three assets.
+
+Release: https://github.com/Flu337/blackJack/releases/tag/v0.2.0
 
 The remaining release steps are performed from the repository with Git and the
 GitHub CLI or the GitHub web interface. No force push is used.
