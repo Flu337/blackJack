@@ -116,7 +116,7 @@ BlackjackAssistant-Setup.exe
 
 BlackjackAssistant-Windows-x64.zip
   97,972,258 bytes
-  b451c41183a67bc6d082b84f223966318eb092dab5906be1617c1f94b37e9a7d
+  d699d427e682fefe4e4aa4a4e7ea893d01dc7b9a2bb2c0ea244171337bf7edbe
 ```
 
 The source archive hash is recorded in `dist/RELEASE_CHECKSUMS.txt` and on the
