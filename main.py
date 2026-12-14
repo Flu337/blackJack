@@ -1,7 +1,7 @@
 """Blackjack Assistant RADMIR RP - application entry point.
 
-Stage 1: manual card entry, exact EV engine, Monte Carlo, SQLite history.
-No screen capture / OCR in this stage.
+Stage 2: manual card entry, local screen recognition (OpenCV + MSS), exact EV
+engine, Monte Carlo, SQLite history and Russian/English interface.
 """
 
 from __future__ import annotations
@@ -87,10 +87,13 @@ def _install_excepthook(logger: logging.Logger) -> None:
         try:
             from PySide6.QtWidgets import QMessageBox
 
+            from i18n import t
+
             QMessageBox.critical(
                 None,
-                "Blackjack Assistant \u2014 unexpected error",
-                f"{exc_type.__name__}: {exc}\n\nDetails were written to:\n{_log_path()}",
+                t("error.title"),
+                f"{exc_type.__name__}: {exc}\n\n"
+                + t("error.details", path=_log_path()),
             )
         except Exception:
             pass
@@ -166,6 +169,19 @@ def _run_selftest(app, logger: logging.Logger) -> int:
         db.close()
         checks.append("database")
 
+        import cv2
+        import mss
+
+        from recognition.detector import CardRecognizer
+        from recognition.regions import CaptureRegion
+
+        assert cv2.__version__
+        assert hasattr(mss, "MSS")
+        region = CaptureRegion(0, 0, 800, 400)
+        assert region.to_dict() and CaptureRegion.from_dict(region.to_dict()) == region
+        assert CardRecognizer(min_confidence=0.55).min_confidence == 0.55
+        checks.append("recognition")
+
         from ui.main_window import MainWindow
 
         window = MainWindow(store, Database())
@@ -198,9 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     logger = _configure_logging()
     logger.info("Starting %s", argv)
 
+    from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
 
     from config.paths import APP_NAME, APP_TITLE, APP_VERSION
+    from i18n import t
 
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
@@ -209,6 +227,10 @@ def main(argv: list[str] | None = None) -> int:
     app.setOrganizationName("BlackjackAssistant")
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(_make_qicon())
+    app_font = app.font()
+    app_font.setFamilies(["Segoe UI", "Noto Sans", "DejaVu Sans", "Arial"])
+    app_font.setPointSize(10)
+    app.setFont(app_font)
 
     from ui.theme import apply_theme
 
@@ -229,7 +251,13 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     if store.last_error:
         logger.warning(store.last_error)
-        window.statusBar().showMessage(store.last_error, 10000)
+        window.statusBar().showMessage(
+            t(
+                "status.settings_corrupt",
+                error=store.last_error_detail or store.last_error,
+            ),
+            10000,
+        )
 
     if "--smoke-window" in argv or "--smoke-offscreen" in argv:
         from PySide6.QtCore import QTimer

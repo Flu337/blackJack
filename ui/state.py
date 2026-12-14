@@ -30,6 +30,7 @@ class GameState(QObject):
         self.selected_action: str | None = None
         self._analysis: Analysis | None = None
         self._analysis_valid = False
+        self.generation = 0
 
     # ------------------------------------------------------------------
     def set_settings(self, settings: AppSettings) -> None:
@@ -77,6 +78,51 @@ class GameState(QObject):
         self.changed.emit()
         return card
 
+    def add_card_to(self, target: str, rank: str, suit: str | None = None) -> Card:
+        """Add a card to an explicit hand (used by recognition).
+
+        The manual entry path keeps working through :meth:`add_card`.
+        """
+        if target not in ("player", "dealer"):
+            raise ValueError(target)
+        card = Card(rank, suit or random.choice(SUITS))
+        cards = self.dealer_cards if target == "dealer" else self.player_cards
+        cards.append(card)
+        self.undo_stack.append(target)
+        self.selected_action = None
+        self.invalidate()
+        self.changed.emit()
+        return card
+
+    def replace_card(
+        self, target: str, index: int, rank: str, suit: str | None = None
+    ) -> Card | None:
+        """Correct an existing card without pushing a new undo entry."""
+        if target not in ("player", "dealer"):
+            raise ValueError(target)
+        cards = self.dealer_cards if target == "dealer" else self.player_cards
+        if not 0 <= index < len(cards):
+            return None
+        current = cards[index]
+        card = Card(rank, suit if suit is not None else current.suit)
+        cards[index] = card
+        self.selected_action = None
+        self.invalidate()
+        self.changed.emit()
+        return card
+
+    def remove_card(self, target: str, index: int) -> bool:
+        if target not in ("player", "dealer"):
+            raise ValueError(target)
+        cards = self.dealer_cards if target == "dealer" else self.player_cards
+        if not 0 <= index < len(cards):
+            return False
+        cards.pop(index)
+        self.selected_action = None
+        self.invalidate()
+        self.changed.emit()
+        return True
+
     def undo(self) -> None:
         if not self.undo_stack:
             return
@@ -93,6 +139,7 @@ class GameState(QObject):
         self.dealer_cards.clear()
         self.undo_stack.clear()
         self.selected_action = None
+        self.generation += 1
         self.invalidate()
         self.changed.emit()
 
@@ -169,9 +216,6 @@ class GameState(QObject):
             notes=notes,
         )
         self.round_completed.emit(record)
-        self.message.emit(
-            f"Round recorded: {outcome.upper()} | net {net:+.2f} | bet {bet:.2f}"
-        )
         self.round_number += 1
         self.clear_cards()
         self.changed.emit()

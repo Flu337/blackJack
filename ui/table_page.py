@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -21,11 +20,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from engine.hand import hand_value
+from i18n import t
 
 from . import theme
-from .card_assets import RANKS, SUITS, SUIT_LABELS, suit_icon
+from .card_assets import RANKS, SUITS, suit_icon
 from .dialogs import EndRoundDialog
+from .formatting import (
+    action_tooltip,
+    dealer_context,
+    hand_caption,
+    localized_explanation,
+    payout_ratio,
+    rules_caption,
+    rules_description,
+)
+from .localized import LocalizedMixin
 from .mc_dialog import MonteCarloDialog
 from .state import GameState
 from .widgets import CardRow, Divider, ProbabilityBar
@@ -40,18 +49,6 @@ def _pct(value: float | None) -> str:
 
 def _ev(value: float | None) -> str:
     return "—" if value is None else f"{value:+.3f}"
-
-
-def _hand_caption(cards, *, dealer: bool = False) -> str:
-    if not cards:
-        return "—"
-    hand = hand_value(cards)
-    if hand.is_blackjack:
-        return "BLACKJACK"
-    if dealer and len(cards) == 1:
-        return f"{hand.total} + ?"
-    soft = " soft" if hand.soft else ""
-    return f"{hand.total}{soft}"
 
 
 class FeltTable(QFrame):
@@ -79,7 +76,7 @@ class FeltTable(QFrame):
         painter.end()
 
 
-class TablePage(QWidget):
+class TablePage(LocalizedMixin, QWidget):
     settings_changed = Signal()
 
     def __init__(
@@ -89,11 +86,13 @@ class TablePage(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._init_localized()
         self.state = state
         self.settings = settings
         self.analysis = None
         self._suit = "spades"
         self._suit_buttons: dict[str, QPushButton] = {}
+        self._rank_buttons: list[QPushButton] = []
         self.metric_values: dict[str, QLabel] = {}
         self.action_buttons: dict[str, QPushButton] = {}
         self._build()
@@ -137,16 +136,14 @@ class TablePage(QWidget):
         row.setSpacing(10)
         text = QVBoxLayout()
         text.setSpacing(1)
-        title = QLabel("Blackjack table")
-        title.setObjectName("pageTitle")
-        subtitle = QLabel("RADMIR RP · independent draws · manual card entry")
-        subtitle.setObjectName("pageSubtitle")
-        text.addWidget(title)
-        text.addWidget(subtitle)
+        self.title_label = self.localized_label("table.title", "pageTitle")
+        self.subtitle_label = self.localized_label("table.subtitle", "pageSubtitle")
+        text.addWidget(self.title_label)
+        text.addWidget(self.subtitle_label)
         row.addLayout(text)
         row.addStretch(1)
 
-        self.round_badge = QLabel("ROUND 1")
+        self.round_badge = QLabel("")
         self.round_badge.setObjectName("badge")
         self.rules_badge = QLabel("")
         self.rules_badge.setObjectName("badge")
@@ -161,8 +158,7 @@ class TablePage(QWidget):
         layout.setSpacing(4)
 
         dealer_head = QHBoxLayout()
-        dealer_label = QLabel("DEALER")
-        dealer_label.setObjectName("tableRole")
+        dealer_label = self.localized_label("table.dealer", "tableRole")
         self.dealer_total = QLabel("—")
         self.dealer_total.setObjectName("cardTotal")
         dealer_head.addWidget(dealer_label)
@@ -172,8 +168,7 @@ class TablePage(QWidget):
 
         self.dealer_cards = CardRow(width=86, height=120)
         layout.addWidget(self.dealer_cards)
-        self.dealer_hint = QLabel("Dealer upcard")
-        self.dealer_hint.setObjectName("tableHint")
+        self.dealer_hint = self.localized_label("table.dealer_upcard", "tableHint")
         self.dealer_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.dealer_hint)
 
@@ -187,22 +182,21 @@ class TablePage(QWidget):
         right_rule.setFixedHeight(1)
         centre = QVBoxLayout()
         centre.setSpacing(0)
-        mark = QLabel("BLACKJACK PAYS 3:2")
-        mark.setObjectName("tableRule")
-        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        rule = QLabel("DEALER STANDS ON SOFT 17")
-        rule.setObjectName("tableSubRule")
-        rule.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        centre.addWidget(mark)
-        centre.addWidget(rule)
+        self.blackjack_mark = QLabel("")
+        self.blackjack_mark.setObjectName("tableRule")
+        self.blackjack_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.soft17_rule = QLabel("")
+        self.soft17_rule.setObjectName("tableSubRule")
+        self.soft17_rule.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        centre.addWidget(self.blackjack_mark)
+        centre.addWidget(self.soft17_rule)
         middle.addWidget(left_rule, 1)
         middle.addLayout(centre)
         middle.addWidget(right_rule, 1)
         layout.addLayout(middle)
 
         player_head = QHBoxLayout()
-        player_label = QLabel("PLAYER")
-        player_label.setObjectName("tableRole")
+        player_label = self.localized_label("table.player", "tableRole")
         self.player_total = QLabel("—")
         self.player_total.setObjectName("cardTotal")
         player_head.addWidget(player_label)
@@ -212,8 +206,7 @@ class TablePage(QWidget):
 
         self.player_cards = CardRow(width=86, height=120)
         layout.addWidget(self.player_cards)
-        self.player_hint = QLabel("Add your first two cards")
-        self.player_hint.setObjectName("tableHint")
+        self.player_hint = self.localized_label("table.player_hint", "tableHint")
         self.player_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.player_hint)
         return table
@@ -227,17 +220,17 @@ class TablePage(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        deal_to = QLabel("DEAL TO")
-        deal_to.setObjectName("fieldLabel")
-        top.addWidget(deal_to)
+        top.addWidget(self.localized_label("table.deal_to", "fieldLabel"))
 
-        self.player_target = QPushButton("Player")
-        self.dealer_target = QPushButton("Dealer")
+        self.player_target = self.localized_button(
+            "table.player_button", role="target", checkable=True
+        )
+        self.dealer_target = self.localized_button(
+            "table.dealer_button", role="target", checkable=True
+        )
         target_group = QButtonGroup(self)
         target_group.setExclusive(True)
         for button in (self.player_target, self.dealer_target):
-            button.setCheckable(True)
-            button.setProperty("role", "target")
             button.setFixedHeight(28)
             target_group.addButton(button)
             top.addWidget(button)
@@ -253,13 +246,10 @@ class TablePage(QWidget):
         top.addWidget(divider)
         top.addSpacing(3)
 
-        suit_label = QLabel("SUIT")
-        suit_label.setObjectName("fieldLabel")
-        top.addWidget(suit_label)
+        top.addWidget(self.localized_label("table.suit", "fieldLabel"))
 
-        self.auto_suit = QCheckBox("Auto suit")
+        self.auto_suit = self.localized_checkbox("table.auto_suit")
         self.auto_suit.setChecked(True)
-        self.auto_suit.setToolTip("Assign a suit automatically; suits never affect the maths.")
         self.auto_suit.toggled.connect(self._auto_suit_changed)
         top.addWidget(self.auto_suit)
 
@@ -272,8 +262,6 @@ class TablePage(QWidget):
             button.setIcon(suit_icon(suit, 18))
             button.setIconSize(QSize(18, 18))
             button.setProperty("role", "suit")
-            button.setToolTip(SUIT_LABELS[suit])
-            button.setAccessibleName(SUIT_LABELS[suit])
             button.clicked.connect(lambda _checked=False, s=suit: self._choose_suit(s))
             self.suit_group.addButton(button)
             self._suit_buttons[suit] = button
@@ -283,12 +271,10 @@ class TablePage(QWidget):
         self._auto_suit_changed(True)
         top.addStretch(1)
 
-        undo = QPushButton("Undo")
-        undo.setProperty("role", "ghost")
-        undo.setToolTip("Remove the last entered card (Ctrl+Z)")
+        undo = self.localized_button("table.undo", role="ghost")
+        self._bind_tip(undo, "table.undo_tip")
         undo.clicked.connect(self.state.undo)
-        clear = QPushButton("Clear")
-        clear.setProperty("role", "ghost")
+        clear = self.localized_button("table.clear", role="ghost")
         clear.clicked.connect(self.state.clear_cards)
         top.addWidget(undo)
         top.addWidget(clear)
@@ -302,16 +288,14 @@ class TablePage(QWidget):
             button.setMinimumWidth(34)
             button.setFixedHeight(34)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            button.setToolTip(f"Add {rank} to the selected hand")
             button.clicked.connect(lambda _checked=False, r=rank: self._add_card(r))
+            self._rank_buttons.append(button)
             rank_row.addWidget(button)
         layout.addLayout(rank_row)
 
         bottom = QHBoxLayout()
         bottom.setSpacing(8)
-        bet_label = QLabel("BET")
-        bet_label.setObjectName("fieldLabel")
-        bottom.addWidget(bet_label)
+        bottom.addWidget(self.localized_label("table.bet", "fieldLabel"))
         self.bet_spin = QDoubleSpinBox()
         self.bet_spin.setRange(0.01, 1_000_000.0)
         self.bet_spin.setDecimals(2)
@@ -327,12 +311,10 @@ class TablePage(QWidget):
         bottom.addWidget(self.target_hint)
         bottom.addStretch(1)
 
-        new_round = QPushButton("New round")
-        new_round.setProperty("role", "ghost")
+        new_round = self.localized_button("table.new_round", role="ghost")
         new_round.clicked.connect(self.state.new_round)
         bottom.addWidget(new_round)
-        self.end_round = QPushButton("End round")
-        self.end_round.setProperty("role", "primary")
+        self.end_round = self.localized_button("table.end_round", role="primary")
         self.end_round.clicked.connect(self._end_round)
         bottom.addWidget(self.end_round)
         layout.addLayout(bottom)
@@ -351,12 +333,10 @@ class TablePage(QWidget):
         rec.setSpacing(5)
 
         rec_head = QHBoxLayout()
-        rec_title = QLabel("RECOMMENDATION")
-        rec_title.setObjectName("sectionTitle")
-        self.rec_badge = QLabel("WAITING")
-        self.rec_badge.setObjectName("badge")
-        rec_head.addWidget(rec_title)
+        rec_head.addWidget(self.localized_label("table.recommendation", "sectionTitle"))
         rec_head.addStretch(1)
+        self.rec_badge = QLabel("")
+        self.rec_badge.setObjectName("badge")
         rec_head.addWidget(self.rec_badge)
         rec.addLayout(rec_head)
 
@@ -368,8 +348,7 @@ class TablePage(QWidget):
         action_row.addWidget(self.action_label, 1)
         ev_box = QVBoxLayout()
         ev_box.setSpacing(0)
-        ev_caption = QLabel("EXPECTED VALUE")
-        ev_caption.setObjectName("metricLabel")
+        ev_caption = self.localized_label("table.expected_value", "metricLabel")
         self.ev_label = QLabel("—")
         self.ev_label.setObjectName("evBig")
         ev_box.addWidget(ev_caption, 0, Qt.AlignmentFlag.AlignRight)
@@ -377,27 +356,25 @@ class TablePage(QWidget):
         action_row.addLayout(ev_box)
         rec.addLayout(action_row)
 
-        divider = Divider()
-        rec.addWidget(divider)
+        rec.addWidget(Divider())
 
         metrics = QGridLayout()
         metrics.setContentsMargins(0, 0, 0, 0)
         metrics.setHorizontalSpacing(10)
         metrics.setVerticalSpacing(5)
-        for index, (key, title) in enumerate(
+        for index, (key, caption_key) in enumerate(
             (
-                ("win", "WIN"),
-                ("loss", "LOSS"),
-                ("push", "PUSH"),
-                ("bust", "BUST"),
+                ("win", "table.metric_win"),
+                ("loss", "table.metric_loss"),
+                ("push", "table.metric_push"),
+                ("bust", "table.metric_bust"),
             )
         ):
             cell = QVBoxLayout()
             cell.setSpacing(0)
             value = QLabel("—")
             value.setObjectName("metricValue")
-            caption = QLabel(title)
-            caption.setObjectName("metricLabel")
+            caption = self.localized_label(caption_key, "metricLabel")
             cell.addWidget(value)
             cell.addWidget(caption)
             metrics.addLayout(cell, index // 2, index % 2)
@@ -415,9 +392,7 @@ class TablePage(QWidget):
         action_layout = QVBoxLayout(action_frame)
         action_layout.setContentsMargins(12, 10, 12, 11)
         action_layout.setSpacing(7)
-        action_title = QLabel("ACTIONS · EXPECTED VALUE")
-        action_title.setObjectName("sectionTitle")
-        action_layout.addWidget(action_title)
+        action_layout.addWidget(self.localized_label("table.actions_ev", "sectionTitle"))
         action_row_buttons = QHBoxLayout()
         action_row_buttons.setSpacing(4)
         for action in ACTIONS:
@@ -440,42 +415,45 @@ class TablePage(QWidget):
         probability_layout.setContentsMargins(12, 10, 12, 11)
         probability_layout.setSpacing(5)
         probability_title = QHBoxLayout()
-        prob_title = QLabel("PROBABILITY")
-        prob_title.setObjectName("sectionTitle")
+        probability_title.addWidget(self.localized_label("table.probability", "sectionTitle"))
+        probability_title.addStretch(1)
         self.prob_context = QLabel("—")
         self.prob_context.setObjectName("fieldHint")
         self.prob_context.setAlignment(Qt.AlignmentFlag.AlignRight)
-        probability_title.addWidget(prob_title)
-        probability_title.addStretch(1)
         probability_title.addWidget(self.prob_context)
         probability_layout.addLayout(probability_title)
 
+        self._bar_keys = {
+            "win": "table.bar_win",
+            "loss": "table.bar_loss",
+            "push": "table.bar_push",
+            "bust": "table.bar_bust",
+            "dealer_bust": "table.bar_dealer_bust",
+        }
         self.bars = {
-            "win": ProbabilityBar("Win", theme.GREEN),
-            "loss": ProbabilityBar("Loss", theme.RED),
-            "push": ProbabilityBar("Push", theme.TEXT_MUTED),
-            "bust": ProbabilityBar("Bust", theme.GOLD),
-            "dealer_bust": ProbabilityBar("Dealer bust", theme.CYAN),
+            "win": ProbabilityBar(t("table.bar_win"), theme.GREEN),
+            "loss": ProbabilityBar(t("table.bar_loss"), theme.RED),
+            "push": ProbabilityBar(t("table.bar_push"), theme.TEXT_MUTED),
+            "bust": ProbabilityBar(t("table.bar_bust"), theme.GOLD),
+            "dealer_bust": ProbabilityBar(t("table.bar_dealer_bust"), theme.CYAN),
         }
         for bar in self.bars.values():
             probability_layout.addWidget(bar)
-        self.reach_label = QLabel("Player final: -")
+        self.reach_label = QLabel("")
         self.reach_label.setObjectName("smallHint")
         self.reach_label.setWordWrap(True)
         probability_layout.addWidget(self.reach_label)
-        self.dealer_dist_label = QLabel("Dealer: -")
+        self.dealer_dist_label = QLabel("")
         self.dealer_dist_label.setObjectName("smallHint")
         self.dealer_dist_label.setWordWrap(True)
         probability_layout.addWidget(self.dealer_dist_label)
         layout.addWidget(probability_frame)
 
         bottom = QHBoxLayout()
-        self.mc_button = QPushButton("Monte Carlo")
-        self.mc_button.setProperty("role", "ghost")
-        self.mc_button.setToolTip("Compare the exact values with an independent-draw simulation")
+        self.mc_button = self.localized_button("table.mc_button", role="ghost")
+        self._bind_tip(self.mc_button, "table.mc_tip")
         self.mc_button.clicked.connect(self._simulate)
-        self.prob_note = QLabel("Suits are visual only.")
-        self.prob_note.setObjectName("fieldHint")
+        self.prob_note = self.localized_label("table.suits_visual", "fieldHint")
         bottom.addWidget(self.mc_button)
         bottom.addStretch(1)
         bottom.addWidget(self.prob_note)
@@ -501,9 +479,9 @@ class TablePage(QWidget):
         for button in self._suit_buttons.values():
             button.setEnabled(True)
         self.auto_suit.setToolTip(
-            "A suit is assigned automatically; suits never affect the maths."
+            t("table.auto_suit_tip_on")
             if enabled
-            else "Choose a suit for newly entered cards."
+            else t("table.auto_suit_tip_off")
         )
 
     def _add_card(self, rank: str) -> None:
@@ -520,7 +498,9 @@ class TablePage(QWidget):
     def _end_round(self) -> None:
         if not self.state.player_cards:
             QMessageBox.information(
-                self, "End round", "Add player cards before ending the round."
+                self,
+                t("table.end_round_title"),
+                t("table.add_player_first"),
             )
             return
         dialog = EndRoundDialog(self.state, self)
@@ -543,8 +523,8 @@ class TablePage(QWidget):
         if self.analysis is None:
             QMessageBox.information(
                 self,
-                "Monte Carlo",
-                "Enter the dealer upcard and at least one player card first.",
+                t("table.mc_dialog_title"),
+                t("table.enter_cards_first"),
             )
             return
         dialog = MonteCarloDialog(self.analysis, self.state, self.settings, self)
@@ -553,19 +533,40 @@ class TablePage(QWidget):
             self.settings_changed.emit()
 
     # ------------------------------------------------------------------
+    def retranslate(self) -> None:
+        self.retranslate_registered()
+        for suit, button in self._suit_buttons.items():
+            name = t(f"suit.{suit}")
+            button.setToolTip(name)
+            button.setAccessibleName(name)
+        for rank, button in zip(RANK_BUTTONS, self._rank_buttons):
+            button.setToolTip(t("table.rank_tip", rank=rank))
+        for key, bar in self.bars.items():
+            bar.label.setText(t(self._bar_keys[key]))
+        self._auto_suit_changed(self.auto_suit.isChecked())
+        self.refresh()
+
     def refresh(self) -> None:
         settings = self.state.settings
         self.settings = settings
         rules = settings.rules
         self.rules_badge.setText(self._rules_caption())
-        self.rules_badge.setToolTip(rules.describe())
-        self.round_badge.setText(f"ROUND {self.state.round_number}")
+        self.rules_badge.setToolTip(rules_description(rules))
+        self.round_badge.setText(t("table.round", n=self.state.round_number))
+        self.blackjack_mark.setText(
+            t("table.blackjack_pays", ratio=payout_ratio(rules.blackjack_payout))
+        )
+        self.soft17_rule.setText(
+            t("table.dealer_rule_hit")
+            if rules.dealer_hits_soft_17
+            else t("table.dealer_rule_stand")
+        )
         self.player_target.setChecked(self.state.target == "player")
         self.dealer_target.setChecked(self.state.target == "dealer")
         self.target_hint.setText(
-            "Cards go to the player hand."
+            t("table.target_player")
             if self.state.target == "player"
-            else "Cards go to the dealer hand."
+            else t("table.target_dealer")
         )
         if abs(self.bet_spin.value() - settings.bet) > 1e-9:
             self.bet_spin.blockSignals(True)
@@ -577,8 +578,8 @@ class TablePage(QWidget):
             hole_card=len(self.state.dealer_cards) == 1,
         )
         self.player_cards.set_cards(self.state.player_cards)
-        self.dealer_total.setText(_hand_caption(self.state.dealer_cards, dealer=True))
-        self.player_total.setText(_hand_caption(self.state.player_cards))
+        self.dealer_total.setText(hand_caption(self.state.dealer_cards, dealer=True))
+        self.player_total.setText(hand_caption(self.state.player_cards))
         self.dealer_hint.setVisible(not self.state.dealer_cards)
         self.player_hint.setVisible(not self.state.player_cards)
 
@@ -587,14 +588,7 @@ class TablePage(QWidget):
         self._update_probabilities()
 
     def _rules_caption(self) -> str:
-        rules = self.state.settings.rules
-        parts = ["S17" if not rules.dealer_hits_soft_17 else "H17"]
-        parts.append(f"BJ {rules.blackjack_payout:g}:1")
-        if rules.double_after_split:
-            parts.append("DAS")
-        if rules.surrender_allowed:
-            parts.append("LS")
-        return " · ".join(parts)
+        return rules_caption(self.state.settings.rules)
 
     def _update_recommendation(self) -> None:
         analysis = self.analysis
@@ -602,28 +596,48 @@ class TablePage(QWidget):
             self.action_label.setText("—")
             self.action_label.setStyleSheet("")
             self.ev_label.setText("—")
-            self.rec_badge.setText("WAITING")
+            self.rec_badge.setText(t("table.waiting"))
             self.rec_badge.setProperty("tone", "")
             self.rec_badge.style().unpolish(self.rec_badge)
             self.rec_badge.style().polish(self.rec_badge)
-            self.summary_label.setText("Enter both hands to see the best available action.")
+            self.summary_label.setText(t("table.enter_both"))
             self.rec_note.setText("")
-            for key, value in self.metric_values.items():
+            for value in self.metric_values.values():
                 value.setText("—")
             for button in self.action_buttons.values():
                 button.setEnabled(False)
                 button.setText(button.property("action"))
-                button.setToolTip("Add both hands first.")
+                button.setToolTip(t("table.add_both_first"))
                 button.setChecked(False)
             return
 
         action = analysis.recommended
         selected = self.state.selected_action
+        if action is None:
+            self.action_label.setText("—")
+            self.action_label.setStyleSheet("")
+            self.ev_label.setText("—")
+            self.rec_badge.setText(t("table.waiting"))
+            self.rec_badge.setProperty("tone", "")
+            self.rec_badge.style().unpolish(self.rec_badge)
+            self.rec_badge.style().polish(self.rec_badge)
+            self.summary_label.setText(localized_explanation(analysis))
+            self.rec_note.setText("")
+            for value in self.metric_values.values():
+                value.setText("—")
+            for name, button in self.action_buttons.items():
+                result = analysis.actions.get(name)
+                available = bool(result and result.available)
+                button.setEnabled(available)
+                button.setText(f"{name}\n{_ev(result.ev) if result else '—'}")
+                button.setToolTip(action_tooltip(analysis, name))
+            return
+
         self.action_label.setText(action)
         color = theme.ACTION_COLORS.get(action, theme.TEXT)
         self.action_label.setStyleSheet(f"color: {color};")
         self.ev_label.setText(_ev(analysis.recommended_ev))
-        self.rec_badge.setText("LOGGED" if selected else "BEST PLAY")
+        self.rec_badge.setText(t("table.logged") if selected else t("table.best_play"))
         tone = "good" if action in ("STAND", "DOUBLE") else ""
         self.rec_badge.setProperty("tone", tone)
         self.rec_badge.style().unpolish(self.rec_badge)
@@ -634,15 +648,11 @@ class TablePage(QWidget):
         self.metric_values["loss"].setText(_pct(summary.p_loss))
         self.metric_values["push"].setText(_pct(summary.p_push))
         self.metric_values["bust"].setText(_pct(summary.p_bust))
-        self.summary_label.setText(analysis.explanation)
+        self.summary_label.setText(localized_explanation(analysis))
         if selected:
-            self.rec_note.setText(
-                f"Recorded decision: {selected}. The recommendation remains visible for comparison."
-            )
+            self.rec_note.setText(t("table.recorded_decision", action=selected))
         else:
-            self.rec_note.setText(
-                "Expected values are per one unit wagered. Suits do not affect these values."
-            )
+            self.rec_note.setText(t("table.ev_per_unit"))
 
         for name, button in self.action_buttons.items():
             result = analysis.actions.get(name)
@@ -650,12 +660,7 @@ class TablePage(QWidget):
             button.setEnabled(available)
             button.setText(f"{name}\n{_ev(result.ev) if result else '—'}")
             button.setChecked(selected == name)
-            if result and result.reason:
-                button.setToolTip(result.reason)
-            elif not available:
-                button.setToolTip("This action is disabled by the configured table rules.")
-            else:
-                button.setToolTip(f"Record {name} as the decision.")
+            button.setToolTip(action_tooltip(analysis, name))
 
     def _update_probabilities(self) -> None:
         analysis = self.analysis
@@ -663,8 +668,8 @@ class TablePage(QWidget):
             for bar in self.bars.values():
                 bar.set_value(0.0)
             self.prob_context.setText("—")
-            self.reach_label.setText("Player final: -")
-            self.dealer_dist_label.setText("Dealer: -")
+            self.reach_label.setText(t("table.player_final_unknown"))
+            self.dealer_dist_label.setText(t("table.dealer_final_unknown"))
             return
         summary = analysis.summary
         self.bars["win"].set_value(summary.p_win)
@@ -673,16 +678,19 @@ class TablePage(QWidget):
         self.bars["bust"].set_value(summary.p_bust)
         distribution = analysis.dealer_distribution
         self.bars["dealer_bust"].set_value(distribution.bust_probability)
-        cards = len(self.state.dealer_cards)
-        context = f"dealer {cards} card" + ("" if cards == 1 else "s")
-        if analysis.dealer_natural_excluded:
-            context += " · peek passed"
-        self.prob_context.setText(context)
+        self.prob_context.setText(
+            dealer_context(
+                len(self.state.dealer_cards),
+                peek_passed=analysis.dealer_natural_excluded > 0.0,
+            )
+        )
         self.reach_label.setText(
-            "Player final: "
-            + " · ".join(
-                f"{total} {getattr(summary, f'p{total}') * 100:.0f}%"
-                for total in (17, 18, 19, 20, 21)
+            t(
+                "table.player_final",
+                values=" · ".join(
+                    f"{total} {getattr(summary, f'p{total}') * 100:.0f}%"
+                    for total in (17, 18, 19, 20, 21)
+                ),
             )
         )
         percent = distribution.as_percent()
@@ -696,7 +704,9 @@ class TablePage(QWidget):
         if blackjack > 0.05:
             parts.append(f"BJ {blackjack:.1f}%")
         self.dealer_dist_label.setText(
-            "Dealer final: " + " · ".join(parts) if parts else "Dealer final: -"
+            t("table.dealer_final", values=" · ".join(parts))
+            if parts
+            else t("table.dealer_final_unknown")
         )
 
 

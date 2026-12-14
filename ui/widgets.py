@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.cards import Card
+from i18n import t
 
 from . import theme
 from .card_assets import svg_renderer
@@ -224,6 +225,9 @@ class StatTile(QFrame):
         self.value.setText(value)
         self.value.setStyleSheet(f"color: {color};" if color else "")
 
+    def set_title(self, title: str) -> None:
+        self.title.setText(title.upper())
+
     def set_hint(self, text: str) -> None:
         self.hint.setText(text)
 
@@ -299,7 +303,7 @@ class BarChart(QWidget):
         if not self.labels or not self.series:
             painter.setPen(QColor(theme.TEXT_DIM))
             painter.setFont(QFont(theme.FONT_FAMILY, 10))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No data yet")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, t("chart.no_data"))
             painter.end()
             return
 
@@ -382,7 +386,7 @@ class TrendChart(QWidget):
         if not self.labels or not self.values:
             painter.setPen(QColor(theme.TEXT_DIM))
             painter.setFont(QFont(theme.FONT_FAMILY, 10))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No completed rounds yet")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, t("chart.no_rounds"))
             painter.end()
             return
 

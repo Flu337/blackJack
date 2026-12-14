@@ -37,6 +37,9 @@ jobs:
             --name BlackjackAssistant `
             --icon assets\app.ico `
             --add-data "assets;assets" `
+            --add-data "i18n;i18n" `
+            --hidden-import mss `
+            --hidden-import cv2 `
             main.py
 
       - name: Build one-folder bundle
@@ -45,6 +48,9 @@ jobs:
             --name BlackjackAssistantOnedir `
             --icon assets\app.ico `
             --add-data "assets;assets" `
+            --add-data "i18n;i18n" `
+            --hidden-import mss `
+            --hidden-import cv2 `
             main.py
 
       - name: Verify packaged EXEs
@@ -70,13 +76,13 @@ jobs:
       - name: Build source archive
         shell: pwsh
         run: |
-          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
+          $files = @('main.py','engine','ui','recognition','i18n','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
           Compress-Archive -Path $files -DestinationPath dist\BlackjackAssistant-Source.zip -Force
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BlackjackAssistant-Stage1-Windows-x64
+          name: BlackjackAssistant-Stage2-Windows-x64
           path: |
             dist/BlackjackAssistant.exe
             dist/BlackjackAssistant-Setup.exe

@@ -13,7 +13,7 @@
 
 #define MyAppName "Blackjack Assistant RADMIR RP"
 #define MyAppShortName "Blackjack Assistant"
-#define MyAppVersion "0.1.1"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "Flu337"
 #define MyAppURL "https://github.com/Flu337/blackJack"
 #define MyAppExeName "BlackjackAssistant.exe"
@@ -28,7 +28,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-VersionInfoVersion=0.1.1.0
+VersionInfoVersion=0.2.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} installer
 VersionInfoProductName={#MyAppName}
@@ -53,12 +53,24 @@ PrivilegesRequiredOverridesAllowed=commandline dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
+LanguageDetectionMethod=uilanguage
+ShowLanguageDialog=yes
+UsePreviousLanguage=yes
 CloseApplications=yes
 RestartApplications=no
 AllowNoIcons=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[Messages]
+english.WelcomeLabel2=This will install [name/ver] on your computer.%n%nYour settings and game history in %%LOCALAPPDATA%%\BlackjackAssistant are preserved during upgrades and uninstalls.%n%nIt is recommended that you close all other applications before continuing.
+russian.WelcomeLabel2=На ваш компьютер будет установлен [name/ver].%n%nНастройки и история игр в %%LOCALAPPDATA%%\BlackjackAssistant сохраняются при обновлении и удалении программы.%n%nПеред продолжением рекомендуется закрыть все другие приложения.
+
+[CustomMessages]
+english.DataPreserved=Settings and game history are stored separately and are not removed by this installer.
+russian.DataPreserved=Настройки и история игр хранятся отдельно и не удаляются этим установщиком.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
@@ -76,7 +88,7 @@ Type: files; Name: "{app}\BlackjackAssistantOnedir.exe"
 
 [Icons]
 Name: "{group}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{group}\Uninstall {#MyAppShortName}"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:UninstallProgram,{#MyAppShortName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]

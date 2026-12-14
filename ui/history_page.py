@@ -22,15 +22,17 @@ from PySide6.QtWidgets import (
 
 from config.paths import export_dir
 from database.db import Database
+from i18n import nt, t
 
 from . import theme
+from .formatting import outcome_label
+from .localized import LocalizedMixin
 
-OUTCOME_TEXT = {"win": "WIN", "loss": "LOSS", "push": "PUSH", "surrender": "SURRENDER"}
 
-
-class HistoryPage(QWidget):
+class HistoryPage(LocalizedMixin, QWidget):
     def __init__(self, db: Database, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._init_localized()
         self.db = db
         self._build()
         self.refresh()
@@ -43,31 +45,23 @@ class HistoryPage(QWidget):
         header = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        title = QLabel("Game history")
-        title.setObjectName("pageTitle")
-        subtitle = QLabel(
-            "Completed rounds stored locally. Recommendations are saved with the outcome."
-        )
-        subtitle.setObjectName("pageSubtitle")
-        titles.addWidget(title)
-        titles.addWidget(subtitle)
+        titles.addWidget(self.localized_label("history.title", "pageTitle"))
+        titles.addWidget(self.localized_label("history.subtitle", "pageSubtitle"))
         header.addLayout(titles)
         header.addStretch(1)
-        self.count_label = QLabel("0 rounds")
+        self.count_label = QLabel("")
         self.count_label.setObjectName("badge")
         header.addWidget(self.count_label)
         layout.addLayout(header)
 
         toolbar = QHBoxLayout()
-        refresh = QPushButton("Refresh")
+        refresh = self.localized_button("common.refresh")
         refresh.clicked.connect(self.refresh)
-        export = QPushButton("Export CSV\u2026")
-        export.setProperty("role", "primary")
+        export = self.localized_button("history.export", role="primary")
         export.clicked.connect(self._export)
-        delete = QPushButton("Delete selected")
+        delete = self.localized_button("history.delete_selected")
         delete.clicked.connect(self._delete_selected)
-        clear = QPushButton("Clear all")
-        clear.setProperty("role", "danger")
+        clear = self.localized_button("history.clear_all", role="danger")
         clear.clicked.connect(self._clear_all)
         toolbar.addWidget(refresh)
         toolbar.addWidget(export)
@@ -77,10 +71,6 @@ class HistoryPage(QWidget):
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(0, 10)
-        self.table.setHorizontalHeaderLabels(
-            ["Date", "Player", "Dealer", "Total", "Action", "Recommended",
-             "Outcome", "Bet", "Net", "EV"]
-        )
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -89,24 +79,49 @@ class HistoryPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Stretch
+        )
+        self.table.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.Stretch
+        )
         layout.addWidget(self.table, 1)
 
-        self.empty_label = QLabel("No rounds recorded yet. Complete a round on the Table page.")
-        self.empty_label.setObjectName("hint")
+        self.empty_label = self.localized_label("history.empty", "hint")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty_label)
 
         self.status = QLabel("")
         self.status.setObjectName("smallHint")
         layout.addWidget(self.status)
+        self._set_table_headers()
+
+    def _set_table_headers(self) -> None:
+        self.table.setHorizontalHeaderLabels(
+            [
+                t("history.col_date"),
+                t("history.col_player"),
+                t("history.col_dealer"),
+                t("history.col_total"),
+                t("history.col_action"),
+                t("history.col_recommended"),
+                t("history.col_outcome"),
+                t("history.col_bet"),
+                t("history.col_net"),
+                t("history.col_ev"),
+            ]
+        )
 
     # ------------------------------------------------------------------
+    def retranslate(self) -> None:
+        self.retranslate_registered()
+        self._set_table_headers()
+        self.refresh()
+
     def refresh(self) -> None:
         rounds = self.db.fetch_rounds(limit=1000)
         total = self.db.count_rounds()
-        self.count_label.setText(f"{total:,} round{'s' if total != 1 else ''}")
+        self.count_label.setText(nt("history.count", total))
         self.table.setRowCount(len(rounds))
         self.empty_label.setVisible(not rounds)
         for row, record in enumerate(rounds):
@@ -118,10 +133,10 @@ class HistoryPage(QWidget):
                 str(record.player_total),
                 record.action,
                 record.recommended or "",
-                OUTCOME_TEXT.get(record.outcome, record.outcome.upper()),
+                outcome_label(record.outcome),
                 f"{record.bet:.2f}",
                 f"{record.net:+.2f}",
-                "\u2014" if record.ev is None else f"{record.ev:+.3f}",
+                "—" if record.ev is None else f"{record.ev:+.3f}",
             ]
             for col, text in enumerate(values):
                 item = QTableWidgetItem(text)
@@ -137,8 +152,11 @@ class HistoryPage(QWidget):
                     item.setFont(self.font())
                 self.table.setItem(row, col, item)
         self.status.setText(
-            f"Showing {len(rounds):,} of {total:,} rounds. "
-            "Database: local SQLite (no network access)."
+            t(
+                "history.showing",
+                shown=f"{len(rounds):,}",
+                total=f"{total:,}",
+            )
         )
 
     def _selected_id(self) -> int | None:
@@ -154,29 +172,42 @@ class HistoryPage(QWidget):
     def _export(self) -> None:
         default_name = export_dir() / f"blackjack_history_{datetime.now():%Y%m%d_%H%M%S}.csv"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export history", str(default_name), "CSV files (*.csv)"
+            self,
+            t("history.export_title"),
+            str(default_name),
+            t("history.export_filter"),
         )
         if not path:
             return
         try:
             count = self.db.export_csv(Path(path))
         except OSError as exc:
-            QMessageBox.warning(self, "Export failed", f"Could not write CSV:\n{exc}")
+            QMessageBox.warning(
+                self,
+                t("history.export_failed_title"),
+                t("history.export_failed", error=exc),
+            )
             return
-        self.status.setText(f"Exported {count:,} rounds to {path}.")
+        self.status.setText(
+            t("history.exported_status", count=f"{count:,}", path=path)
+        )
         QMessageBox.information(
-            self, "Export complete", f"Exported {count:,} rounds to:\n{path}"
+            self,
+            t("history.export_done_title"),
+            t("history.export_done", count=f"{count:,}", path=path),
         )
 
     def _delete_selected(self) -> None:
         round_id = self._selected_id()
         if round_id is None:
-            QMessageBox.information(self, "Delete round", "Select a row first.")
+            QMessageBox.information(
+                self, t("history.delete_title"), t("history.select_row")
+            )
             return
         confirm = QMessageBox.question(
             self,
-            "Delete round",
-            f"Delete round #{round_id}? This cannot be undone.",
+            t("history.delete_title"),
+            t("history.delete_confirm", id=round_id),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if confirm == QMessageBox.StandardButton.Yes:
@@ -188,8 +219,8 @@ class HistoryPage(QWidget):
             return
         confirm = QMessageBox.question(
             self,
-            "Clear history",
-            "Delete every recorded round? This cannot be undone.",
+            t("history.clear_title"),
+            t("history.clear_confirm"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if confirm == QMessageBox.StandardButton.Yes:

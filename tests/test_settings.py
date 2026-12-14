@@ -95,4 +95,51 @@ def test_save_creates_parent(tmp_path: Path):
     store.save(AppSettings())
     assert target.exists()
     data = json.loads(target.read_text(encoding="utf-8"))
-    assert data["version"] == 1
+    assert data["version"] == 2
+    assert data["language"] == "ru"
+    assert data["recognition_threshold"] == pytest.approx(0.55)
+
+
+def test_language_and_recognition_roundtrip(tmp_path: Path):
+    store = SettingsStore(tmp_path / "settings.json")
+    settings = AppSettings(
+        language="en",
+        recognition_player_region={"left": 10, "top": 20, "width": 300, "height": 120},
+        recognition_dealer_region={"left": 10, "top": 160, "width": 300, "height": 120},
+        recognition_threshold=0.72,
+        recognition_auto_scan=True,
+        recognition_interval_ms=2000,
+    )
+    store.save(settings)
+    loaded = store.load()
+    assert loaded.language == "en"
+    assert loaded.recognition_player_region == {
+        "left": 10,
+        "top": 20,
+        "width": 300,
+        "height": 120,
+    }
+    assert loaded.recognition_dealer_region["top"] == 160
+    assert loaded.recognition_threshold == pytest.approx(0.72)
+    assert loaded.recognition_auto_scan is True
+    assert loaded.recognition_interval_ms == 2000
+
+
+def test_unknown_language_and_bad_region_fall_back(tmp_path: Path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "language": "de",
+                "recognition_player_region": {"left": 1, "width": 0},
+                "recognition_threshold": 4.0,
+                "recognition_interval_ms": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = SettingsStore(path).load()
+    assert loaded.language == "ru"
+    assert loaded.recognition_player_region is None
+    assert loaded.recognition_threshold <= 0.99
+    assert loaded.recognition_interval_ms >= 250

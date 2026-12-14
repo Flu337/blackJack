@@ -17,8 +17,11 @@ from PySide6.QtWidgets import (
 
 from config.settings import AppSettings
 from engine.hand import hand_value
+from i18n import t
 
 from . import theme
+from .formatting import localized_explanation
+from .localized import LocalizedMixin
 from .state import GameState
 from .widgets import CardRow
 
@@ -31,7 +34,9 @@ def _total(cards, *, dealer: bool = False) -> str:
         return "BJ"
     if dealer and len(cards) == 1:
         return f"{value.total}+"
-    return f"{value.total}{'s' if value.soft else ''}"
+    if value.soft:
+        return f"{value.total}{t('table.soft_suffix')}"
+    return f"{value.total}"
 
 
 def _control_icon(kind: str) -> QIcon:
@@ -58,7 +63,7 @@ def _control_icon(kind: str) -> QIcon:
     return QIcon(pixmap)
 
 
-class CompactWindow(QWidget):
+class CompactWindow(LocalizedMixin, QWidget):
     open_main = Signal()
     hidden = Signal()
     opacity_changed = Signal(float)
@@ -66,9 +71,10 @@ class CompactWindow(QWidget):
 
     def __init__(self, settings: AppSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._init_localized()
         self.settings = settings
         self._drag_offset: QPoint | None = None
-        self.setWindowTitle("Blackjack Assistant — Compact")
+        self.setWindowTitle(t("compact.window_title"))
         self.setWindowFlags(
             Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
@@ -95,12 +101,8 @@ class CompactWindow(QWidget):
         header.setSpacing(6)
         brand = QVBoxLayout()
         brand.setSpacing(0)
-        title = QLabel("BLACKJACK")
-        title.setObjectName("compactTitle")
-        subtitle = QLabel("RADMIR RP · ASSISTANT")
-        subtitle.setObjectName("compactSubtitle")
-        brand.addWidget(title)
-        brand.addWidget(subtitle)
+        brand.addWidget(self.localized_label("compact.brand", "compactTitle"))
+        brand.addWidget(self.localized_label("compact.subtitle", "compactSubtitle"))
         header.addLayout(brand)
         self.round_label = QLabel("R01")
         self.round_label.setObjectName("badge")
@@ -109,31 +111,28 @@ class CompactWindow(QWidget):
         self.pin_button = QPushButton()
         self.pin_button.setProperty("role", "icon")
         self.pin_button.setCheckable(True)
-        self.pin_button.setToolTip("Toggle always-on-top")
-        self.pin_button.setAccessibleName("Always on top")
+        self._bind_tip(self.pin_button, "compact.pin_tip")
         self.pin_button.setIcon(_control_icon("pin"))
         self.pin_button.setIconSize(QSize(16, 16))
         self.pin_button.setFixedSize(28, 28)
         self.pin_button.clicked.connect(self._toggle_topmost)
-        open_button = QPushButton()
-        open_button.setProperty("role", "icon")
-        open_button.setToolTip("Open main window")
-        open_button.setAccessibleName("Open main window")
-        open_button.setIcon(_control_icon("open"))
-        open_button.setIconSize(QSize(16, 16))
-        open_button.setFixedSize(28, 28)
-        open_button.clicked.connect(self.open_main.emit)
-        hide_button = QPushButton()
-        hide_button.setProperty("role", "icon")
-        hide_button.setToolTip("Hide compact window")
-        hide_button.setAccessibleName("Hide compact window")
-        hide_button.setIcon(_control_icon("minimize"))
-        hide_button.setIconSize(QSize(16, 16))
-        hide_button.setFixedSize(28, 28)
-        hide_button.clicked.connect(self.hide)
+        self.open_button = QPushButton()
+        self.open_button.setProperty("role", "icon")
+        self._bind_tip(self.open_button, "compact.open_tip")
+        self.open_button.setIcon(_control_icon("open"))
+        self.open_button.setIconSize(QSize(16, 16))
+        self.open_button.setFixedSize(28, 28)
+        self.open_button.clicked.connect(self.open_main.emit)
+        self.hide_button = QPushButton()
+        self.hide_button.setProperty("role", "icon")
+        self._bind_tip(self.hide_button, "compact.hide_tip")
+        self.hide_button.setIcon(_control_icon("minimize"))
+        self.hide_button.setIconSize(QSize(16, 16))
+        self.hide_button.setFixedSize(28, 28)
+        self.hide_button.clicked.connect(self.hide)
         header.addWidget(self.pin_button)
-        header.addWidget(open_button)
-        header.addWidget(hide_button)
+        header.addWidget(self.open_button)
+        header.addWidget(self.hide_button)
         layout.addLayout(header)
 
         felt = QFrame()
@@ -143,9 +142,7 @@ class CompactWindow(QWidget):
         felt_layout.setSpacing(3)
 
         dealer_row = QHBoxLayout()
-        dealer_title = QLabel("DEALER")
-        dealer_title.setObjectName("tableRole")
-        dealer_row.addWidget(dealer_title)
+        dealer_row.addWidget(self.localized_label("table.dealer", "tableRole"))
         dealer_row.addStretch(1)
         self.dealer_total = QLabel("—")
         self.dealer_total.setObjectName("cardTotal")
@@ -160,9 +157,7 @@ class CompactWindow(QWidget):
         felt_layout.addWidget(divider)
 
         player_row = QHBoxLayout()
-        player_title = QLabel("PLAYER")
-        player_title.setObjectName("tableRole")
-        player_row.addWidget(player_title)
+        player_row.addWidget(self.localized_label("table.player", "tableRole"))
         player_row.addStretch(1)
         self.player_total = QLabel("—")
         self.player_total.setObjectName("cardTotal")
@@ -179,11 +174,11 @@ class CompactWindow(QWidget):
         rec_layout.setSpacing(10)
         action_box = QVBoxLayout()
         action_box.setSpacing(0)
-        caption = QLabel("RECOMMENDED")
-        caption.setObjectName("metricLabel")
+        action_box.addWidget(
+            self.localized_label("compact.recommended", "metricLabel")
+        )
         self.action_label = QLabel("—")
         self.action_label.setObjectName("compactAction")
-        action_box.addWidget(caption)
         action_box.addWidget(self.action_label)
         rec_layout.addLayout(action_box)
         rec_layout.addStretch(1)
@@ -192,7 +187,7 @@ class CompactWindow(QWidget):
         self.ev_label = QLabel("")
         self.ev_label.setObjectName("compactEv")
         self.ev_label.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.detail_label = QLabel("Add cards in the main window.")
+        self.detail_label = QLabel(t("compact.add_cards"))
         self.detail_label.setObjectName("compactDetail")
         self.detail_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.detail_label.setWordWrap(True)
@@ -204,13 +199,11 @@ class CompactWindow(QWidget):
 
         footer = QHBoxLayout()
         footer.setSpacing(6)
-        opacity_caption = QLabel("OPACITY")
-        opacity_caption.setObjectName("metricLabel")
+        footer.addWidget(self.localized_label("compact.opacity", "metricLabel"))
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(30, 100)
         self.opacity_slider.setFixedWidth(105)
         self.opacity_slider.valueChanged.connect(self._opacity_slider_changed)
-        footer.addWidget(opacity_caption)
         footer.addWidget(self.opacity_slider)
         footer.addStretch(1)
         self.size_grip = QSizeGrip(self)
@@ -239,6 +232,7 @@ class CompactWindow(QWidget):
                 self.show()
 
     def refresh(self, state: GameState) -> None:
+        self._last_state = state
         self.round_label.setText(f"R{state.round_number:02d}")
         self.dealer_cards.set_cards(
             state.dealer_cards,
@@ -257,23 +251,27 @@ class CompactWindow(QWidget):
             self.action_label.setText("—")
             self.action_label.setStyleSheet("")
             self.ev_label.setText("")
-            self.detail_label.setText("Add cards in the main window.")
+            self.detail_label.setText(t("compact.add_cards"))
             return
         recommended = analysis.recommended
         if recommended is None:
-            self.action_label.setText("ROUND OVER")
+            self.action_label.setText(t("compact.round_over"))
             self.action_label.setStyleSheet(f"color: {theme.TEXT_MUTED};")
             self.ev_label.setText("")
-            self.detail_label.setText(analysis.explanation)
+            self.detail_label.setText(localized_explanation(analysis))
             return
         self.action_label.setText(recommended)
         self.action_label.setStyleSheet(f"color: {theme.action_color(recommended)};")
-        self.ev_label.setText(f"{analysis.recommended_ev:+.3f} bets")
+        self.ev_label.setText(t("compact.ev", ev=analysis.recommended_ev))
         summary = analysis.summary
         self.detail_label.setText(
-            f"Win {summary.p_win * 100:.1f}% · Bust {summary.p_bust * 100:.1f}%"
+            t(
+                "compact.win_bust",
+                win=f"{summary.p_win * 100:.1f}",
+                bust=f"{summary.p_bust * 100:.1f}",
+            )
             if summary
-            else analysis.explanation
+            else localized_explanation(analysis)
         )
 
     # ------------------------------------------------------------------
@@ -288,6 +286,21 @@ class CompactWindow(QWidget):
         opacity = value / 100.0
         self.setWindowOpacity(opacity)
         self.opacity_changed.emit(opacity)
+
+    def retranslate(self) -> None:
+        self.retranslate_registered()
+        self.setWindowTitle(t("compact.window_title"))
+        accessible = {
+            self.pin_button: t("compact.always_on_top"),
+            self.open_button: t("compact.open_tip"),
+            self.hide_button: t("compact.hide_tip"),
+        }
+        for widget, name in accessible.items():
+            widget.setAccessibleName(name)
+        if self._last_state is not None:
+            self.refresh(self._last_state)
+
+    _last_state = None
 
     # ------------------------------------------------------------------
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802

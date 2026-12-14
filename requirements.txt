@@ -1,4 +1,6 @@
 PySide6==6.12.1
 numpy==2.5.4
+opencv-python-headless==4.13.0.92
+mss==10.2.0
 pyinstaller==6.22.3
 pytest==9.2.0

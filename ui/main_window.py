@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -22,26 +22,41 @@ from PySide6.QtWidgets import (
 from config.paths import APP_TITLE, APP_VERSION, app_data_dir
 from config.settings import AppSettings, SettingsStore
 from database.db import Database, RoundRecord
+from i18n import set_language, t, translator
 
-from . import theme
 from .analytics_page import AnalyticsPage
 from .compact_window import CompactWindow
+from .formatting import outcome_label, rules_caption
 from .history_page import HistoryPage
 from .icon import make_icon, make_pixmap
+from .localized import LocalizedMixin
+from .qt_translations import install_qt_translations
+from .recognition_page import RecognitionPage
 from .settings_page import SettingsPage
 from .state import GameState
 from .table_page import TablePage
 
+NAV_KEYS = (
+    "nav.table",
+    "nav.recognition",
+    "nav.analytics",
+    "nav.history",
+    "nav.settings",
+)
 
-class MainWindow(QMainWindow):
+
+class MainWindow(LocalizedMixin, QMainWindow):
     def __init__(
         self,
         store: SettingsStore | None = None,
         db: Database | None = None,
     ) -> None:
         super().__init__()
+        self._init_localized()
         self.store = store or SettingsStore()
         self.settings: AppSettings = self.store.load()
+        set_language(self.settings.language)
+        install_qt_translations(QApplication.instance(), self.settings.language)
         self.db = db or Database()
         self._quitting = False
         self._tray_notice_shown = False
@@ -50,10 +65,9 @@ class MainWindow(QMainWindow):
         self._save_timer.setInterval(350)
         self._save_timer.timeout.connect(self._write_settings)
 
-        self.setWindowTitle(f"{APP_TITLE} v{APP_VERSION}")
         self.setWindowIcon(make_icon())
-        self.resize(1340, 880)
-        self.setMinimumSize(1120, 720)
+        self.resize(1400, 900)
+        self.setMinimumSize(1140, 740)
 
         self.state = GameState(self.settings, self)
         self._build_ui()
@@ -61,7 +75,9 @@ class MainWindow(QMainWindow):
         self._wire()
         self.analytics.refresh()
         self.history.refresh()
+        self._retranslate()
         self._update_status()
+        translator().language_changed.connect(self._retranslate)
         if self.settings.show_compact_on_start:
             QTimer.singleShot(200, self._show_compact)
 
@@ -75,7 +91,7 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(216)
+        sidebar.setFixedWidth(232)
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(14, 18, 14, 14)
         side.setSpacing(6)
@@ -87,12 +103,8 @@ class MainWindow(QMainWindow):
         brand.addWidget(icon_label)
         brand_text = QVBoxLayout()
         brand_text.setSpacing(0)
-        app_title = QLabel("BLACKJACK")
-        app_title.setObjectName("appTitle")
-        app_subtitle = QLabel("ASSISTANT \u00b7 RADMIR RP")
-        app_subtitle.setObjectName("appSubtitle")
-        brand_text.addWidget(app_title)
-        brand_text.addWidget(app_subtitle)
+        brand_text.addWidget(self.localized_label("app.brand", "appTitle"))
+        brand_text.addWidget(self.localized_label("app.brand_subtitle", "appSubtitle"))
         brand.addLayout(brand_text)
         side.addLayout(brand)
         side.addSpacing(16)
@@ -100,8 +112,8 @@ class MainWindow(QMainWindow):
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         self.nav_buttons: list[QPushButton] = []
-        for index, label in enumerate(("Table", "Analytics", "History", "Settings")):
-            button = QPushButton(label)
+        for index, key in enumerate(NAV_KEYS):
+            button = self.localized_button(key)
             button.setProperty("role", "nav")
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -112,36 +124,40 @@ class MainWindow(QMainWindow):
         self.nav_buttons[0].setChecked(True)
 
         side.addStretch(1)
-        stage = QLabel("STAGE 1 \u00b7 MANUAL INPUT")
-        stage.setObjectName("badge")
-        stage.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        side.addWidget(stage)
-        self.compact_button = QPushButton("Compact mode  (Ctrl+M)")
+        self.stage_label = self.localized_label("app.stage", "badge")
+        self.stage_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stage_label.setWordWrap(True)
+        side.addWidget(self.stage_label)
+        self.compact_button = self.localized_button("nav.compact")
         self.compact_button.clicked.connect(self._toggle_compact)
         side.addWidget(self.compact_button)
-        version = QLabel(f"v{APP_VERSION} \u00b7 independent-draw model")
-        version.setObjectName("smallHint")
-        version.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        side.addWidget(version)
+        self.version_label = self.localized_label("app.version_line", "smallHint")
+        self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        side.addWidget(self.version_label)
         layout.addWidget(sidebar)
 
         self.stack = QStackedWidget()
         self.table = TablePage(self.state, self.settings)
+        self.recognition = RecognitionPage(self.state, self.settings)
         self.analytics = AnalyticsPage(self.db, self.settings)
         self.history = HistoryPage(self.db)
         self.settings_page = SettingsPage(self.settings)
-        for page in (self.table, self.analytics, self.history, self.settings_page):
+        for page in (
+            self.table,
+            self.recognition,
+            self.analytics,
+            self.history,
+            self.settings_page,
+        ):
             self.stack.addWidget(page)
         layout.addWidget(self.stack, 1)
 
         self.compact = CompactWindow(self.settings)
 
-        self.statusBar().showMessage(
-            "Ready. Enter the dealer upcard and your cards to get a recommendation.", 6000
-        )
+        self.statusBar().showMessage(t("status.ready"), 6000)
         self.profile_status = QLabel("")
         self.profile_status.setObjectName("smallHint")
-        self.data_status = QLabel(f"Data: {app_data_dir()}")
+        self.data_status = QLabel("")
         self.data_status.setObjectName("smallHint")
         self.statusBar().addPermanentWidget(self.profile_status)
         self.statusBar().addPermanentWidget(self.data_status)
@@ -149,7 +165,7 @@ class MainWindow(QMainWindow):
 
         QShortcut(QKeySequence("Ctrl+M"), self).activated.connect(self._toggle_compact)
         QShortcut(QKeySequence("Ctrl+Z"), self).activated.connect(self.state.undo)
-        for index in range(4):
+        for index in range(len(NAV_KEYS)):
             shortcut = QShortcut(QKeySequence(f"Ctrl+{index + 1}"), self)
             shortcut.activated.connect(lambda i=index: self.open_page(i))
 
@@ -159,6 +175,8 @@ class MainWindow(QMainWindow):
         self.state.changed.connect(lambda: self.compact.refresh(self.state))
         self.table.settings_changed.connect(self._schedule_save)
         self.settings_page.settings_saved.connect(self._apply_settings)
+        self.recognition.settings_saved.connect(self._apply_settings)
+        self.recognition.message.connect(self._status_message)
         self.compact.open_main.connect(self._show_main)
         self.compact.opacity_changed.connect(self._compact_opacity)
         self.compact.topmost_changed.connect(self._compact_topmost)
@@ -168,43 +186,52 @@ class MainWindow(QMainWindow):
 
     def _build_tray(self) -> None:
         self.tray: QSystemTrayIcon | None = None
+        self._tray_actions: list[tuple[QAction, str]] = []
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray = QSystemTrayIcon(make_icon(), self)
         menu = QMenu()
-        show_action = QAction("Show table", self)
+        show_action = QAction(t("tray.show_table"), self)
         show_action.triggered.connect(self._show_main)
-        compact_action = QAction("Compact mode", self)
+        compact_action = QAction(t("tray.compact"), self)
         compact_action.triggered.connect(self._toggle_compact)
-        analytics_action = QAction("Analytics", self)
-        analytics_action.triggered.connect(lambda: self._show_page(1))
-        quit_action = QAction("Quit", self)
+        analytics_action = QAction(t("tray.analytics"), self)
+        analytics_action.triggered.connect(lambda: self._show_page(2))
+        quit_action = QAction(t("tray.quit"), self)
         quit_action.triggered.connect(self._quit)
         menu.addAction(show_action)
         menu.addAction(compact_action)
         menu.addAction(analytics_action)
         menu.addSeparator()
         menu.addAction(quit_action)
+        self._tray_actions = [
+            (show_action, "tray.show_table"),
+            (compact_action, "tray.compact"),
+            (analytics_action, "tray.analytics"),
+            (quit_action, "tray.quit"),
+        ]
         self.tray_menu = menu
         self.tray.setContextMenu(menu)
-        self.tray.setToolTip(f"{APP_TITLE} v{APP_VERSION}")
+        self.tray.setToolTip(t("tray.tooltip", title=t("app.title"), version=APP_VERSION))
         self.tray.activated.connect(self._tray_activated)
         self.tray.show()
 
     # ------------------------------------------------------------------
     def open_page(self, index: int) -> None:
-        index = max(0, min(3, index))
+        index = max(0, min(len(NAV_KEYS) - 1, index))
         self.stack.setCurrentIndex(index)
         self.nav_buttons[index].setChecked(True)
-        if index == 1:
+        if index == 0:
+            self.table.refresh()
+        elif index == 1:
+            self.recognition.refresh()
+        elif index == 2:
             self.analytics.settings = self.settings
             self.analytics.refresh()
-        elif index == 2:
-            self.history.refresh()
         elif index == 3:
+            self.history.refresh()
+        elif index == 4:
             self.settings_page.reload_from_settings()
-        elif index == 0:
-            self.table.refresh()
 
     def _show_page(self, index: int) -> None:
         self._show_main()
@@ -241,16 +268,21 @@ class MainWindow(QMainWindow):
         try:
             self.db.add_round(record)
         except Exception as exc:  # pragma: no cover - IO failure path
-            self._status_message(f"Could not save round: {exc}")
+            self._status_message(t("status.could_not_save_round", error=str(exc)))
             return
         self.analytics.refresh()
         self.history.refresh()
         self._status_message(
-            f"Round #{record.id} saved \u00b7 {record.outcome.upper()} \u00b7 {record.net:+.2f}"
+            t(
+                "status.round_saved",
+                id=record.id,
+                outcome=outcome_label(record.outcome),
+                net=record.net,
+            )
         )
 
     def _status_message(self, text: str) -> None:
-        self.statusBar().showMessage(text, 7000)
+        self.statusBar().showMessage(text, 8000)
 
     def _schedule_save(self) -> None:
         self._save_timer.start()
@@ -259,20 +291,24 @@ class MainWindow(QMainWindow):
         try:
             self.store.save(self.settings)
         except OSError as exc:  # pragma: no cover - disk failure path
-            self._status_message(f"Could not save settings: {exc}")
+            self._status_message(t("status.could_not_save_settings", error=str(exc)))
             return
         self._update_status()
 
     def _apply_settings(self, settings: AppSettings) -> None:
         self.settings = settings
+        set_language(settings.language)
+        install_qt_translations(QApplication.instance(), settings.language)
         self.state.set_settings(settings)
+        self.table.settings = settings
         self.compact.apply_settings(settings)
-        self.table.refresh()
+        self.recognition.apply_settings(settings)
         self.analytics.settings = settings
+        self.table.refresh()
         if self.stack.currentWidget() is self.analytics:
             self.analytics.refresh()
         self._write_settings()
-        self._status_message("Settings saved.")
+        self._status_message(t("status.settings_saved"))
 
     def _compact_opacity(self, opacity: float) -> None:
         self.settings.compact_opacity = float(opacity)
@@ -284,12 +320,40 @@ class MainWindow(QMainWindow):
 
     def _update_status(self) -> None:
         profile = self.settings.active()
-        rules = self.settings.rules.describe()
-        self.profile_status.setText(f"{profile.name} \u00b7 {rules}")
-        self.data_status.setText(f"DB: {self.db.path}")
-        self.compact_button.setToolTip(
-            f"Compact overlay \u00b7 always on top: {self.settings.always_on_top}"
+        self.profile_status.setText(
+            f"{profile.name} \u00b7 {rules_caption(self.settings.rules)}"
         )
+        self.data_status.setText(t("status.db", path=self.db.path))
+        self.compact_button.setToolTip(
+            t(
+                "app.compact_tooltip",
+                state=t("common.yes") if self.settings.always_on_top else t("common.no"),
+            )
+        )
+
+    # ------------------------------------------------------------------
+    def _retranslate(self) -> None:
+        self.retranslate_registered()
+        app = QApplication.instance()
+        if app is not None:
+            app.setApplicationDisplayName(t("app.title"))
+        self.setWindowTitle(
+            t("app.window_title", title=t("app.title"), version=APP_VERSION)
+        )
+        for action, key in getattr(self, "_tray_actions", []):
+            action.setText(t(key))
+        if self.tray is not None:
+            self.tray.setToolTip(
+                t("tray.tooltip", title=t("app.title"), version=APP_VERSION)
+            )
+        for page in (self.table, self.recognition, self.analytics, self.history,
+                     self.settings_page, self.compact):
+            try:
+                page.retranslate()
+            except Exception:
+                continue
+        self._update_status()
+        self.statusBar().showMessage(t("status.ready"), 6000)
 
     # ------------------------------------------------------------------
     def _tray_notice(self) -> None:
@@ -297,8 +361,8 @@ class MainWindow(QMainWindow):
             return
         self._tray_notice_shown = True
         self.tray.showMessage(
-            "Blackjack Assistant",
-            "Still running in the system tray. Use the tray menu to reopen or quit.",
+            t("app.title"),
+            t("tray.still_running"),
             QSystemTrayIcon.MessageIcon.Information,
             3000,
         )

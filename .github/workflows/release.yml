@@ -33,6 +33,9 @@ jobs:
             --name BlackjackAssistant `
             --icon assets\app.ico `
             --add-data "assets;assets" `
+            --add-data "i18n;i18n" `
+            --hidden-import mss `
+            --hidden-import cv2 `
             main.py
 
       - name: Build installer source bundle
@@ -41,6 +44,9 @@ jobs:
             --name BlackjackAssistantOnedir `
             --icon assets\app.ico `
             --add-data "assets;assets" `
+            --add-data "i18n;i18n" `
+            --hidden-import mss `
+            --hidden-import cv2 `
             main.py
 
       - name: Verify packaged EXEs
@@ -66,7 +72,7 @@ jobs:
       - name: Build source archive
         shell: pwsh
         run: |
-          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
+          $files = @('main.py','engine','ui','recognition','i18n','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
           Compress-Archive -Path $files -DestinationPath dist\BlackjackAssistant-Source.zip -Force
 
       - name: Publish release assets
@@ -74,15 +80,17 @@ jobs:
         with:
           name: "Blackjack Assistant RADMIR RP ${{ github.ref_name }}"
           body: |
-            Stage 1 Windows release of Blackjack Assistant RADMIR RP.
+            Stage 2 Windows release of Blackjack Assistant RADMIR RP.
 
             Assets:
             - `BlackjackAssistant.exe` - portable one-file build
-            - `BlackjackAssistant-Setup.exe` - Windows installer
-            - `BlackjackAssistant-Source.zip` - complete Stage 1 source
+            - `BlackjackAssistant-Setup.exe` - Windows installer (Russian / English)
+            - `BlackjackAssistant-Source.zip` - complete Stage 2 source
 
-            Stage 1 uses manual card entry only. Screen capture, OCR and automatic
-            card recognition are not included.
+            Stage 2 adds local OpenCV/MSS screen recognition with confidence review
+            and manual correction, integration with the exact blackjack engine,
+            complete Russian/English localization (Russian by default), and a
+            bilingual installer. Manual card entry remains fully available.
           files: |
             dist/BlackjackAssistant.exe
             dist/BlackjackAssistant-Setup.exe

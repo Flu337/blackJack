@@ -31,6 +31,9 @@ if exist dist rmdir /s /q dist
     --name BlackjackAssistant ^
     --icon assets\app.ico ^
     --add-data "assets;assets" ^
+    --add-data "i18n;i18n" ^
+    --hidden-import mss ^
+    --hidden-import cv2 ^
     main.py
 if errorlevel 1 goto :error
 
@@ -39,6 +42,9 @@ echo Building onedir distribution...
     --name BlackjackAssistantOnedir ^
     --icon assets\app.ico ^
     --add-data "assets;assets" ^
+    --add-data "i18n;i18n" ^
+    --hidden-import mss ^
+    --hidden-import cv2 ^
     main.py
 if errorlevel 1 goto :error
 

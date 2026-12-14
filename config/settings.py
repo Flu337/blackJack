@@ -15,7 +15,24 @@ from engine.rules import Rules
 
 from .paths import settings_path
 
-SETTINGS_VERSION = 1
+SETTINGS_VERSION = 2
+
+
+def _region(value: Any) -> dict[str, int] | None:
+    if not isinstance(value, dict):
+        return None
+    try:
+        region = {
+            "left": int(value["left"]),
+            "top": int(value["top"]),
+            "width": int(value["width"]),
+            "height": int(value["height"]),
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+    if region["width"] <= 0 or region["height"] <= 0:
+        return None
+    return region
 
 
 @dataclass
@@ -30,6 +47,14 @@ class AppSettings:
     minimize_to_tray: bool = True
     show_compact_on_start: bool = False
     last_page: str = "table"
+    language: str = "ru"
+
+    # Stage 2 local screen recognition.  Regions are physical screen pixels.
+    recognition_player_region: dict[str, int] | None = None
+    recognition_dealer_region: dict[str, int] | None = None
+    recognition_threshold: float = 0.55
+    recognition_auto_scan: bool = False
+    recognition_interval_ms: int = 1500
 
     # ------------------------------------------------------------------
     def active(self) -> ProbabilityProfile:
@@ -69,6 +94,12 @@ class AppSettings:
             "minimize_to_tray": self.minimize_to_tray,
             "show_compact_on_start": self.show_compact_on_start,
             "last_page": self.last_page,
+            "language": self.language,
+            "recognition_player_region": self.recognition_player_region,
+            "recognition_dealer_region": self.recognition_dealer_region,
+            "recognition_threshold": self.recognition_threshold,
+            "recognition_auto_scan": self.recognition_auto_scan,
+            "recognition_interval_ms": self.recognition_interval_ms,
         }
 
     @classmethod
@@ -96,12 +127,26 @@ class AppSettings:
             minimize_to_tray=bool(data.get("minimize_to_tray", True)),
             show_compact_on_start=bool(data.get("show_compact_on_start", False)),
             last_page=str(data.get("last_page", "table")),
+            language=str(data.get("language") or "ru"),
+            recognition_player_region=_region(data.get("recognition_player_region")),
+            recognition_dealer_region=_region(data.get("recognition_dealer_region")),
+            recognition_threshold=float(data.get("recognition_threshold", 0.55)),
+            recognition_auto_scan=bool(data.get("recognition_auto_scan", False)),
+            recognition_interval_ms=int(data.get("recognition_interval_ms", 1500)),
         )
         if settings.active_profile not in settings.profiles:
             settings.active_profile = next(iter(settings.profiles))
         if settings.bet <= 0:
             settings.bet = 10.0
+        if settings.language not in ("ru", "en"):
+            settings.language = "ru"
         settings.compact_opacity = min(1.0, max(0.3, settings.compact_opacity))
+        settings.recognition_threshold = min(
+            0.99, max(0.2, settings.recognition_threshold)
+        )
+        settings.recognition_interval_ms = min(
+            10_000, max(250, settings.recognition_interval_ms)
+        )
         return settings
 
 
@@ -111,9 +156,11 @@ class SettingsStore:
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else settings_path()
         self.last_error: str | None = None
+        self.last_error_detail: str | None = None
 
     def load(self) -> AppSettings:
         self.last_error = None
+        self.last_error_detail = None
         if not self.path.exists():
             return AppSettings()
         try:
@@ -123,6 +170,7 @@ class SettingsStore:
             return AppSettings.from_dict(data)
         except (OSError, ValueError, TypeError) as exc:
             self.last_error = f"Could not read settings ({exc}); defaults restored."
+            self.last_error_detail = str(exc)
             try:
                 if self.path.exists():
                     backup = self.path.with_suffix(".corrupt.json")

@@ -7,7 +7,7 @@ from pathlib import Path
 
 APP_NAME = "BlackjackAssistant"
 APP_TITLE = "Blackjack Assistant RADMIR RP"
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.2.0"
 
 DATA_ENV_OVERRIDE = "BLACKJACK_ASSISTANT_DATA_DIR"
 
