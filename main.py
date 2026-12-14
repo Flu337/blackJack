@@ -1,7 +1,8 @@
 """Blackjack Assistant RADMIR RP - application entry point.
 
-Stage 2: manual card entry, local screen recognition (OpenCV + MSS), exact EV
-engine, Monte Carlo, SQLite history and Russian/English interface.
+Stage 3 production release: manual card entry, live and offline local card
+recognition (OpenCV + MSS), exact EV engine, Monte Carlo, SQLite history and a
+Russian/English interface.
 """
 
 from __future__ import annotations

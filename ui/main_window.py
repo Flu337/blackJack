@@ -35,10 +35,12 @@ from .recognition_page import RecognitionPage
 from .settings_page import SettingsPage
 from .state import GameState
 from .table_page import TablePage
+from .offline_test_page import OfflineTestPage
 
 NAV_KEYS = (
     "nav.table",
     "nav.recognition",
+    "nav.test_recognition",
     "nav.analytics",
     "nav.history",
     "nav.settings",
@@ -139,12 +141,14 @@ class MainWindow(LocalizedMixin, QMainWindow):
         self.stack = QStackedWidget()
         self.table = TablePage(self.state, self.settings)
         self.recognition = RecognitionPage(self.state, self.settings)
+        self.test_recognition = OfflineTestPage(self.state, self.settings)
         self.analytics = AnalyticsPage(self.db, self.settings)
         self.history = HistoryPage(self.db)
         self.settings_page = SettingsPage(self.settings)
         for page in (
             self.table,
             self.recognition,
+            self.test_recognition,
             self.analytics,
             self.history,
             self.settings_page,
@@ -177,6 +181,9 @@ class MainWindow(LocalizedMixin, QMainWindow):
         self.settings_page.settings_saved.connect(self._apply_settings)
         self.recognition.settings_saved.connect(self._apply_settings)
         self.recognition.message.connect(self._status_message)
+        self.test_recognition.settings_saved.connect(self._apply_settings)
+        self.test_recognition.message.connect(self._status_message)
+        self.test_recognition.open_table.connect(lambda: self.open_page(0))
         self.compact.open_main.connect(self._show_main)
         self.compact.opacity_changed.connect(self._compact_opacity)
         self.compact.topmost_changed.connect(self._compact_topmost)
@@ -196,7 +203,7 @@ class MainWindow(LocalizedMixin, QMainWindow):
         compact_action = QAction(t("tray.compact"), self)
         compact_action.triggered.connect(self._toggle_compact)
         analytics_action = QAction(t("tray.analytics"), self)
-        analytics_action.triggered.connect(lambda: self._show_page(2))
+        analytics_action.triggered.connect(lambda: self._show_page(3))
         quit_action = QAction(t("tray.quit"), self)
         quit_action.triggered.connect(self._quit)
         menu.addAction(show_action)
@@ -226,11 +233,13 @@ class MainWindow(LocalizedMixin, QMainWindow):
         elif index == 1:
             self.recognition.refresh()
         elif index == 2:
+            self.test_recognition.refresh()
+        elif index == 3:
             self.analytics.settings = self.settings
             self.analytics.refresh()
-        elif index == 3:
-            self.history.refresh()
         elif index == 4:
+            self.history.refresh()
+        elif index == 5:
             self.settings_page.reload_from_settings()
 
     def _show_page(self, index: int) -> None:
@@ -303,6 +312,7 @@ class MainWindow(LocalizedMixin, QMainWindow):
         self.table.settings = settings
         self.compact.apply_settings(settings)
         self.recognition.apply_settings(settings)
+        self.test_recognition.apply_settings(settings)
         self.analytics.settings = settings
         self.table.refresh()
         if self.stack.currentWidget() is self.analytics:
@@ -340,14 +350,15 @@ class MainWindow(LocalizedMixin, QMainWindow):
         self.setWindowTitle(
             t("app.window_title", title=t("app.title"), version=APP_VERSION)
         )
+        self.version_label.setText(t("app.version_line", version=APP_VERSION))
         for action, key in getattr(self, "_tray_actions", []):
             action.setText(t(key))
         if self.tray is not None:
             self.tray.setToolTip(
                 t("tray.tooltip", title=t("app.title"), version=APP_VERSION)
             )
-        for page in (self.table, self.recognition, self.analytics, self.history,
-                     self.settings_page, self.compact):
+        for page in (self.table, self.recognition, self.test_recognition,
+                     self.analytics, self.history, self.settings_page, self.compact):
             try:
                 page.retranslate()
             except Exception:

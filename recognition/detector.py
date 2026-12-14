@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Iterable
+import sys
 
 import numpy as np
 
@@ -34,6 +36,8 @@ class CardDetection:
     confidence: float
     margin: float
     uncertain: bool
+    suit: str | None = None
+    suit_confidence: float = 0.0
 
     @property
     def confidence_percent(self) -> float:
@@ -87,9 +91,14 @@ def _fit_glyph(glyph: np.ndarray) -> np.ndarray:
     return canvas
 
 
+def _rank_asset_dir() -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / "assets" / "cards" / "ranks"
+
+
 @lru_cache(maxsize=1)
 def rank_templates() -> dict[str, list[np.ndarray]]:
-    """Synthetic rank glyph templates rendered with several Hershey fonts."""
+    """Synthetic font glyphs plus references from the bundled card deck."""
     cv2 = _require_cv2()
     fonts = (
         cv2.FONT_HERSHEY_SIMPLEX,
@@ -133,8 +142,61 @@ def rank_templates() -> dict[str, list[np.ndarray]]:
                         ys.min() : ys.max() + 1, xs.min() : xs.max() + 1
                     ]
                     variants.append(_fit_glyph(crop))
+        # A tiny reference captured from the shipped deck keeps the recognizer
+        # consistent with the traditional serif faces the application draws.
+        reference = cv2.imread(str(_rank_asset_dir() / f"{rank}.png"), cv2.IMREAD_GRAYSCALE)
+        if reference is not None:
+            variants.append(_fit_glyph(reference))
         templates[rank] = variants
     return templates
+
+
+def _split_overlapping_row(
+    image: np.ndarray, x: int, y: int, w: int, h: int
+) -> list[_Candidate]:
+    """Split a merged bright contour into individual overlapping cards.
+
+    Face-up cards in a hand usually overlap horizontally.  Their white areas
+    merge into one wide contour, but the printed card edges still produce
+    vertical lines.  Use those lines (plus the contour bounds) as card starts.
+    """
+    cv2 = _require_cv2()
+    card_w = max(18, int(round(h * 0.714)))
+    if w < card_w * 1.25:
+        return [_Candidate((x, y, w, h))]
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(gray, 30, 90)
+    lines = cv2.HoughLinesP(
+        edges,
+        1,
+        np.pi / 180,
+        threshold=max(24, int(h * 0.35)),
+        minLineLength=max(30, int(h * 0.55)),
+        maxLineGap=8,
+    )
+    starts = {x, max(x, x + w - card_w)}
+    if lines is not None:
+        for line in lines[:, 0]:
+            x1, y1, x2, y2 = (int(v) for v in line)
+            if abs(x2 - x1) > 2:
+                continue
+            if y2 < y or y1 > y + h:
+                continue
+            if abs(y2 - y1) < h * 0.55:
+                continue
+            line_x = (x1 + x2) // 2
+            if x - 2 <= line_x <= x + w - card_w + 2:
+                starts.add(line_x)
+    ordered: list[int] = []
+    for value in sorted(starts):
+        if not ordered or value - ordered[-1] > max(6, int(h * 0.06)):
+            ordered.append(value)
+    boxes: list[_Candidate] = []
+    for left in ordered:
+        width = min(card_w, x + w - left)
+        if width >= card_w * 0.72:
+            boxes.append(_Candidate((left, y, width, h)))
+    return boxes or [_Candidate((x, y, w, h))]
 
 
 def _detect_boxes(image: np.ndarray) -> list[_Candidate]:
@@ -166,11 +228,14 @@ def _detect_boxes(image: np.ndarray) -> list[_Candidate]:
             if w * h < image_area * 0.004 or w * h > image_area * 0.92:
                 continue
             aspect = w / float(h)
-            if not 0.40 <= aspect <= 1.15:
-                continue
             contour_area = float(cv2.contourArea(contour))
             fill = contour_area / float(w * h) if w * h else 0.0
             if fill < 0.52:
+                continue
+            if aspect > 1.15:
+                candidates.extend(_split_overlapping_row(image, x, y, w, h))
+                continue
+            if not 0.40 <= aspect <= 1.15:
                 continue
             candidates.append(_Candidate((x, y, w, h)))
     # Prefer larger boxes and remove nested/duplicate detections.
@@ -296,6 +361,139 @@ def _match_rank(glyph: np.ndarray) -> tuple[str | None, float, float]:
     return best_rank, confidence, margin
 
 
+def _suit_asset_dir() -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / "assets" / "cards" / "suits"
+
+
+@lru_cache(maxsize=1)
+def suit_templates() -> dict[str, list[np.ndarray]]:
+    """Shape references for the four suits at several raster scales."""
+    cv2 = _require_cv2()
+    templates: dict[str, list[np.ndarray]] = {
+        "spades": [],
+        "hearts": [],
+        "diamonds": [],
+        "clubs": [],
+    }
+    bundle = _suit_asset_dir() / "templates.npz"
+    if bundle.exists():
+        try:
+            with np.load(bundle) as data:
+                for key in data.files:
+                    suit = key.split("_", 1)[0]
+                    if suit in templates:
+                        templates[suit].append(np.asarray(data[key], dtype=np.uint8))
+        except (OSError, ValueError):  # pragma: no cover - damaged asset
+            pass
+    for suit in templates:
+        path = _suit_asset_dir() / f"{suit}.png"
+        if not path.exists():
+            continue
+        image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        if image is None:
+            continue
+        _, binary = cv2.threshold(image, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+        ys, xs = np.nonzero(binary)
+        if len(xs) == 0:
+            continue
+        crop = binary[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        templates[suit].append(_fit_glyph(crop))
+    return templates
+
+
+def _extract_suit(card: np.ndarray) -> tuple[np.ndarray | None, bool | None]:
+    """Return a normalized corner suit mask and whether it is red."""
+    cv2 = _require_cv2()
+    h, w = card.shape[:2]
+    if h < 24 or w < 18:
+        return None, None
+    # The corner index lives under the rank.  Include the rank so the suit can
+    # be found relative to it, but stop before the central deck graphic.
+    x0 = int(w * 0.035)
+    x1 = max(x0 + 10, int(w * 0.275))
+    y0 = int(h * 0.025)
+    y1 = max(y0 + 16, int(h * 0.56))
+    crop = card[y0:y1, x0:x1]
+    if crop.size == 0:
+        return None, None
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    red = cv2.inRange(hsv, (0, 70, 30), (14, 255, 255))
+    red |= cv2.inRange(hsv, (164, 70, 30), (180, 255, 255))
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    dark = cv2.inRange(gray, 0, 105)
+    ink = cv2.bitwise_or(red, dark)
+    ink = cv2.morphologyEx(
+        ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    )
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    area = float(crop.shape[0] * crop.shape[1])
+    boxes: list[tuple[int, int, int, int, int]] = []
+    for index in range(1, count):
+        bx, by, bw, bh, comp_area = stats[index]
+        if comp_area < max(8, int(area * 0.003)):
+            continue
+        if bw < 4 or bh < 4:
+            continue
+        boxes.append((int(bx), int(by), int(bw), int(bh), index))
+    if not boxes:
+        return None, None
+    top = min(box[1] for box in boxes)
+    rank_band = max(5, int(crop.shape[0] * 0.05))
+    rank_boxes = [box for box in boxes if box[1] <= top + rank_band]
+    rank_bottom = max(box[1] + box[3] for box in rank_boxes)
+    suit_boxes = [
+        box
+        for box in boxes
+        if box[1] >= rank_bottom - 2 and box[1] <= rank_bottom + crop.shape[0] * 0.20
+    ]
+    if not suit_boxes:
+        suit_boxes = [box for box in boxes if box[1] > top + rank_band]
+    if not suit_boxes:
+        return None, None
+    selected = np.zeros_like(ink)
+    for _bx, _by, _bw, _bh, index in suit_boxes:
+        selected[labels == index] = 255
+    ys, xs = np.nonzero(selected)
+    if len(xs) == 0:
+        return None, None
+    glyph = selected[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    red_fraction = float(np.count_nonzero(red[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1])) / max(
+        1.0, float(np.count_nonzero(glyph))
+    )
+    # Gold filigree is not a suit; if the glyph is mostly neutral it is black.
+    is_red = red_fraction >= 0.25
+    return _fit_glyph(glyph), is_red
+
+
+def _match_suit(mask: np.ndarray, is_red: bool) -> tuple[str | None, float, float]:
+    cv2 = _require_cv2()
+    templates = suit_templates()
+    candidates = ("hearts", "diamonds") if is_red else ("spades", "clubs")
+    scores: list[tuple[float, str]] = []
+    for suit in candidates:
+        variants = templates.get(suit, [])
+        values: list[float] = []
+        for template in variants:
+            try:
+                value = float(cv2.matchTemplate(mask, template, cv2.TM_CCOEFF_NORMED)[0, 0])
+            except cv2.error:  # pragma: no cover - defensive
+                continue
+            if np.isfinite(value):
+                values.append(value)
+        if values:
+            values.sort(reverse=True)
+            scores.append((sum(values[:2]) / min(2, len(values)), suit))
+    if not scores:
+        return None, 0.0, 0.0
+    scores.sort(reverse=True)
+    best_score, best_suit = scores[0]
+    second = scores[1][0] if len(scores) > 1 else 0.0
+    confidence = max(0.0, min(1.0, (best_score - 0.18) / 0.72))
+    margin = best_score - second
+    return best_suit, confidence, margin
+
+
 class CardRecognizer:
     """Detect visible cards and recognize their ranks inside a screen region."""
 
@@ -327,10 +525,30 @@ class CardRecognizer:
         for slot, candidate in enumerate(boxes):
             x, y, w, h = candidate.bbox
             card = image[y : y + h, x : x + w]
+            source_width = w
+            # Normalize card scale so corner glyphs have enough pixels at every
+            # resolution and the reference templates stay comparable.
+            if card.shape[0] < 260 or card.shape[1] < 170:
+                card = cv2.resize(card, (300, 420), interpolation=cv2.INTER_CUBIC)
+            elif card.shape[0] > 500 or card.shape[1] > 360:
+                card = cv2.resize(card, (300, 420), interpolation=cv2.INTER_AREA)
             glyph = _extract_glyph(card)
+            if source_width < 110:
+                suit_mask, is_red = _extract_suit(card)
+                # At extremely small capture sizes the corner pip is only a few
+                # pixels wide; report an unknown suit instead of guessing.
+                suit_mask = None
+            else:
+                suit_mask, is_red = _extract_suit(card)
+            suit = None
+            suit_confidence = 0.0
+            if suit_mask is not None and is_red is not None:
+                suit, suit_confidence, _suit_margin = _match_suit(suit_mask, is_red)
+                if suit_confidence < 0.30:
+                    suit = None
             if glyph is None:
                 detections.append(
-                    CardDetection(slot, candidate.bbox, None, 0.0, 0.0, True)
+                    CardDetection(slot, candidate.bbox, None, 0.0, 0.0, True, suit, suit_confidence)
                 )
                 continue
             rank, confidence, margin = _match_rank(glyph)
@@ -347,6 +565,8 @@ class CardRecognizer:
                     confidence=confidence,
                     margin=margin,
                     uncertain=uncertain,
+                    suit=suit,
+                    suit_confidence=suit_confidence,
                 )
             )
         return detections

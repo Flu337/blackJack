@@ -123,13 +123,13 @@ class TablePage(LocalizedMixin, QWidget):
         left = QVBoxLayout()
         left.setSpacing(12)
         left.addWidget(self._build_table(), 1)
-        left.addWidget(self._build_entry())
         body.addLayout(left, 1)
 
         right = self._build_side_panel()
         right.setFixedWidth(348)
         body.addWidget(right)
         root.addLayout(body, 1)
+        root.addWidget(self._build_entry())
 
     def _header(self) -> QHBoxLayout:
         row = QHBoxLayout()
@@ -138,6 +138,7 @@ class TablePage(LocalizedMixin, QWidget):
         text.setSpacing(1)
         self.title_label = self.localized_label("table.title", "pageTitle")
         self.subtitle_label = self.localized_label("table.subtitle", "pageSubtitle")
+        self.subtitle_label.setWordWrap(True)
         text.addWidget(self.title_label)
         text.addWidget(self.subtitle_label)
         row.addLayout(text)
@@ -153,6 +154,7 @@ class TablePage(LocalizedMixin, QWidget):
 
     def _build_table(self) -> QWidget:
         table = FeltTable()
+        table.setMaximumHeight(500)
         layout = QVBoxLayout(table)
         layout.setContentsMargins(24, 15, 24, 17)
         layout.setSpacing(4)
@@ -168,7 +170,8 @@ class TablePage(LocalizedMixin, QWidget):
 
         self.dealer_cards = CardRow(width=86, height=120)
         layout.addWidget(self.dealer_cards)
-        self.dealer_hint = self.localized_label("table.dealer_upcard", "tableHint")
+        self.dealer_hint = QLabel("")
+        self.dealer_hint.setObjectName("tableHint")
         self.dealer_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.dealer_hint)
 
@@ -214,6 +217,7 @@ class TablePage(LocalizedMixin, QWidget):
     def _build_entry(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("entryPanel")
+        panel.setMinimumHeight(184)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(14, 11, 14, 12)
         layout.setSpacing(7)
@@ -310,14 +314,22 @@ class TablePage(LocalizedMixin, QWidget):
         self.target_hint.setObjectName("fieldHint")
         bottom.addWidget(self.target_hint)
         bottom.addStretch(1)
+        layout.addLayout(bottom)
 
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.addStretch(1)
         new_round = self.localized_button("table.new_round", role="ghost")
         new_round.clicked.connect(self.state.new_round)
-        bottom.addWidget(new_round)
+        actions.addWidget(new_round)
+        self.reset_rounds = self.localized_button("table.reset_rounds", role="ghost")
+        self._bind_tip(self.reset_rounds, "table.reset_rounds_tip")
+        self.reset_rounds.clicked.connect(self._reset_rounds)
+        actions.addWidget(self.reset_rounds)
         self.end_round = self.localized_button("table.end_round", role="primary")
         self.end_round.clicked.connect(self._end_round)
-        bottom.addWidget(self.end_round)
-        layout.addLayout(bottom)
+        actions.addWidget(self.end_round)
+        layout.addLayout(actions)
         return panel
 
     def _build_side_panel(self) -> QWidget:
@@ -495,6 +507,19 @@ class TablePage(LocalizedMixin, QWidget):
     def _select_action(self, action: str) -> None:
         self.state.select_action(action)
 
+    def _reset_rounds(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            t("table.reset_rounds_title"),
+            t("table.reset_rounds_text"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.state.reset_rounds()
+        self.state.message.emit(t("table.reset_rounds_done"))
+
     def _end_round(self) -> None:
         if not self.state.player_cards:
             QMessageBox.information(
@@ -580,7 +605,15 @@ class TablePage(LocalizedMixin, QWidget):
         self.player_cards.set_cards(self.state.player_cards)
         self.dealer_total.setText(hand_caption(self.state.dealer_cards, dealer=True))
         self.player_total.setText(hand_caption(self.state.player_cards))
-        self.dealer_hint.setVisible(not self.state.dealer_cards)
+        if not self.state.dealer_cards:
+            self.dealer_hint.setText(t("table.dealer_upcard"))
+            self.dealer_hint.setVisible(True)
+        elif len(self.state.dealer_cards) == 1:
+            self.dealer_hint.setText(t("table.dealer_upcard_visible"))
+            self.dealer_hint.setVisible(True)
+        else:
+            self.dealer_hint.setText(t("table.dealer_final_visible"))
+            self.dealer_hint.setVisible(True)
         self.player_hint.setVisible(not self.state.player_cards)
 
         self.analysis = self.state.analysis()

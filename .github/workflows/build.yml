@@ -73,19 +73,21 @@ jobs:
           & $iscc.FullName installer\BlackjackAssistant.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed" }
 
-      - name: Build source archive
+      - name: Build source and portable archives
         shell: pwsh
         run: |
-          $files = @('main.py','engine','ui','recognition','i18n','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
-          Compress-Archive -Path $files -DestinationPath dist\BlackjackAssistant-Source.zip -Force
+          if (-not (Test-Path "dist\BlackjackAssistant-Setup.exe")) { throw "Installer missing" }
+          python tools\package_release.py
+          if ($LASTEXITCODE -ne 0) { throw "Release packaging failed" }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BlackjackAssistant-Stage2-Windows-x64
+          name: BlackjackAssistant-v1.0.0-Windows-x64
           path: |
             dist/BlackjackAssistant.exe
             dist/BlackjackAssistant-Setup.exe
+            dist/BlackjackAssistant-Windows-x64.zip
             dist/BlackjackAssistant-Source.zip
-            dist/BlackjackAssistantOnedir/
+            dist/RELEASE_CHECKSUMS.txt
           if-no-files-found: error

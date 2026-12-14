@@ -121,7 +121,8 @@ def test_language_switch_is_immediate_and_persistent(window, qapp) -> None:
     assert win.nav_buttons[0].text() == "Table"
     assert win.nav_buttons[1].text() == "Recognition"
     assert "Blackjack" in win.windowTitle()
-    assert win.recognition.tables["player"].horizontalHeaderItem(2).text() == "Confidence"
+    assert win.recognition.tables["player"].horizontalHeaderItem(3).text() == "Confidence"
+    assert win.recognition.tables["player"].horizontalHeaderItem(2).text() == "Suit"
     assert store.load().language == "en"
 
     combo.setCurrentIndex(combo.findData("ru"))

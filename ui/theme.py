@@ -181,6 +181,21 @@ QLabel#badgeGood {{
     font-size: 8.5pt;
     font-weight: 700;
 }}
+QLabel#badge[tone="good"] {{
+    background: rgba(63,185,80,0.14);
+    border: 1px solid rgba(63,185,80,0.45);
+    color: {GREEN};
+}}
+QLabel#badge[tone="warn"] {{
+    background: rgba(214,169,59,0.14);
+    border: 1px solid rgba(214,169,59,0.45);
+    color: {GOLD};
+}}
+QLabel#badge[tone="bad"] {{
+    background: rgba(248,81,73,0.14);
+    border: 1px solid rgba(248,81,73,0.45);
+    color: {RED};
+}}
 QLabel#badgeWarn {{
     background: rgba(214,169,59,0.14);
     border: 1px solid rgba(214,169,59,0.45);

@@ -86,10 +86,18 @@ def test_blank_card_is_uncertain_and_can_be_corrected() -> None:
     assert detections[0].confidence == 0.0
 
 
-def test_threshold_marks_low_confidence_as_uncertain() -> None:
-    detections = CardRecognizer(min_confidence=0.999).recognize(_scene(["8"]))
+def test_low_margin_marks_detection_as_uncertain() -> None:
+    detections = CardRecognizer(min_margin=0.20).recognize(_scene(["8"]))
     assert len(detections) == 1
+    assert detections[0].rank == "8"
     assert detections[0].uncertain is True
+
+
+def test_confidence_threshold_accepts_clear_detection() -> None:
+    detections = CardRecognizer(min_confidence=0.60).recognize(_scene(["8"]))
+    assert len(detections) == 1
+    assert detections[0].confidence >= 0.60
+    assert detections[0].uncertain is False
 
 
 def test_normalize_rank_accepts_ten_alias() -> None:

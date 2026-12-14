@@ -95,7 +95,7 @@ def test_save_creates_parent(tmp_path: Path):
     store.save(AppSettings())
     assert target.exists()
     data = json.loads(target.read_text(encoding="utf-8"))
-    assert data["version"] == 2
+    assert data["version"] == 3
     assert data["language"] == "ru"
     assert data["recognition_threshold"] == pytest.approx(0.55)
 

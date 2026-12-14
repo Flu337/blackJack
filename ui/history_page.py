@@ -46,7 +46,9 @@ class HistoryPage(LocalizedMixin, QWidget):
         titles = QVBoxLayout()
         titles.setSpacing(2)
         titles.addWidget(self.localized_label("history.title", "pageTitle"))
-        titles.addWidget(self.localized_label("history.subtitle", "pageSubtitle"))
+        subtitle = self.localized_label("history.subtitle", "pageSubtitle")
+        subtitle.setWordWrap(True)
+        titles.addWidget(subtitle)
         header.addLayout(titles)
         header.addStretch(1)
         self.count_label = QLabel("")
@@ -77,14 +79,18 @@ class HistoryPage(LocalizedMixin, QWidget):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.ResizeToContents
+            QHeaderView.ResizeMode.Interactive
         )
+        self.table.horizontalHeader().setMinimumSectionSize(44)
+        for column, width in enumerate((142, 130, 130, 52, 74, 92, 82, 58, 62, 56)):
+            self.table.setColumnWidth(column, width)
         self.table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.ResizeMode.Stretch
         )
         self.table.horizontalHeader().setSectionResizeMode(
             2, QHeaderView.ResizeMode.Stretch
         )
+        self.table.setMinimumWidth(0)
         layout.addWidget(self.table, 1)
 
         self.empty_label = self.localized_label("history.empty", "hint")

@@ -1,327 +1,141 @@
 # Blackjack Assistant RADMIR RP
 
-A local Windows desktop assistant for blackjack hands in the RADMIR RP
-independent-draw card model. Stage 2 adds fully local screen recognition and a
-complete Russian/English interface while keeping manual card entry available.
+A local Windows desktop assistant for practising blackjack decisions: exact
+probability calculations, mathematical recommendations, manual card entry,
+local screen recognition, an offline recognition tester, history and
+analytics, and a complete Russian/English interface.
 
-**Local only.** Recognition uses OpenCV, MSS and NumPy to read pixels from a
-screen region selected by the user. The application does not read game memory,
-inject code, automate gameplay, contact a game server or send screenshots
-anywhere. It is an offline calculator and record keeper, not a bot.
+> **Independent project.** This is not a RADMIR RP client, mod, overlay or
+> automation tool. It does not read game memory, inject code or play for the
+> user. Screen recognition processes pixels locally.
 
----
+**Version:** 1.0.0 · **Platform:** Windows 10/11, 64-bit
 
-## Screenshots
+[Download the latest release](https://github.com/Flu337/blackJack/releases/tag/v1.0.0)
 
 ![Blackjack table](docs/screenshots/table.png)
 
-![Compact mode](docs/screenshots/compact.png)
+## Download
 
-![Analytics](docs/screenshots/analytics.png)
+| Asset | Purpose |
+| --- | --- |
+| `BlackjackAssistant.exe` | Portable one-file build. No installation or Python required. |
+| `BlackjackAssistant-Setup.exe` | Windows installer with Russian/English UI and Start-menu integration. |
+| `BlackjackAssistant-Windows-x64.zip` | Portable one-folder build (`BlackjackAssistant.exe` plus runtime files). |
+| `BlackjackAssistant-Source.zip` | Complete source, tests, build scripts and documentation. |
 
-## Stage 2 features
+Windows SmartScreen may warn because the builds are not code-signed. Verify
+that the file came from this repository before running it.
 
-### Automatic card recognition
+## Features
 
-- Select separate screen regions for the player and dealer card rows.
-- Capture the game screen on demand or with an optional auto-scan timer.
-- Detect visible card faces locally with OpenCV contours.
-- Recognize ranks `A`, `2`-`10`, `J`, `Q`, `K` with a confidence score.
-- Review every detection before it reaches the table.
-- Correct any rank with a dropdown, including uncertain results.
-- Confirm uncertain cards explicitly; low-confidence cards are not auto-applied.
-- Duplicate-safe repeated captures: the same visual slot is updated instead of
-  adding the same physical card again.
-- Reset recognition tracking when a new round starts.
-- Rank recognition only; suits are visual and are assigned automatically. Suits
-  never affect blackjack mathematics.
+- **Exact blackjack mathematics** for hit, stand, double, split and surrender,
+  including soft/hard totals, naturals, dealer soft 17 rules, peek rules and
+  configurable card probabilities.
+- **Player-first recommendations:** only the dealer upcard is used while the
+  player is deciding. The hole/final dealer cards are used for settlement and
+  history, not to peek at the hidden card.
+- **Manual card input** with rank buttons and optional suit selection.
+- **Automatic recognition** from separate player/dealer screen regions using
+  MSS, OpenCV and NumPy. Rank plus best-effort suit, confidence review,
+  manual correction and duplicate-safe repeated captures.
+- **Test Recognition** page: import PNG/JPG/JPEG screenshots, draw the two
+  regions, inspect detected cards and confidence, correct them, review the
+  engine result, then explicitly send the cards to the table.
+- **Monte Carlo simulation** with cancellation, configurable sample counts and
+  probability profiles.
+- **Analytics and history** stored locally in SQLite, with CSV export.
+- **Russian and English UI**, Russian by default, switchable without restart.
+- **Compact always-on-top mode** for keeping the recommendation visible.
+- **Bilingual installer** with language detection/manual selection and user
+  data preserved during upgrades and uninstallation.
 
-### Integration with the existing engine
+## Quick start
 
-Recognized cards feed the same `GameState` and exact engine used by manual input.
-Recognition does not duplicate any mathematical logic. Player/dealer totals, bust
-probability, win/loss/push probabilities, action EVs and the recommended action
-update immediately after recognition is applied.
+1. Download and run `BlackjackAssistant-Setup.exe`, or use the portable EXE.
+2. On the **Table** page, choose the player or dealer hand and enter ranks.
+   Suit selection is optional unless you are tracking card composition.
+3. The recommendation, expected value and win/loss/push probabilities update
+   immediately.
+4. Choose **End round** to record the result in history. **Reset rounds** only
+   clears the current session counter; **Clear history** is separate and
+   confirmed.
 
-Manual entry remains a complete alternative: every card can still be entered by
-hand, and manual corrections are always possible.
+See the [User Guide](docs/USER_GUIDE.md) for recognition setup, Test
+Recognition, profiles and every session control.
 
-### Russian and English interface
+## Recognition and privacy
 
-- Russian is the default language.
-- English and Russian can be switched in **Settings → Language** without a restart.
-- The selected language is saved in `settings.json` and restored on the next run.
-- Menus, pages, buttons, tooltips, dialogs, notifications, errors, tables and
-  charts are translated through centralized JSON catalogs in `i18n/locales/`.
-- Technical blackjack terms remain recognizable: **HIT**, **STAND**, **DOUBLE**,
-  **SPLIT**, **SURRENDER**, **BJ**, **DAS**, **S17/H17**. Russian descriptions and
-  explanations accompany them where useful.
-- Segoe UI with Cyrillic-capable fallbacks is used at runtime.
-- Qt's own standard dialog buttons follow the selected language where translation
-  files are available.
+Live screen capture never leaves the computer and does not interact with the
+game. Recognition is heuristic: it depends on card artwork, scale, contrast
+and window layout. Low-confidence cards are flagged for confirmation and can
+always be corrected or replaced with manual input.
 
-### Bilingual Windows installer
+The **Test Recognition** page works entirely offline and includes a synthetic
+example table. Test cards are not added to real game history unless you
+explicitly transfer them to the table and later finish that round.
 
-- Inno Setup installer with English and Russian languages.
-- Automatic UI-language detection with a manual language selection dialog.
-- Remembers the previously selected installer language.
-- Installation, upgrade and uninstallation messages are localized.
-- User settings and game history live in `%LOCALAPPDATA%\BlackjackAssistant` and
-  are preserved during upgrades and uninstallation.
+**Live RADMIR RP compatibility is UNVERIFIED.** The game was unavailable during
+development. Recognition was validated with bundled SVG cards, synthetic
+layouts, scaled/overlapping cards and the offline screenshot tester, not with
+live RADMIR RP captures.
 
-## Existing features preserved from Stage 1
+## Language and data
 
-- Local SVG playing cards for all 52 rank/suit combinations.
-- Manual player and dealer card entry (`2`-`10`, `J`, `Q`, `K`, `A`).
-- Player/dealer input target, undo, clear, bet, new round and end round.
-- Automatic hard/soft totals, ace handling and blackjack detection.
-- Exact dealer outcome distribution, including 17-21, bust and natural blackjack.
-- Exact EV for HIT, STAND, DOUBLE, SPLIT and SURRENDER.
-- Recommendation with EV, win/loss/push, bust probability and explanation.
-- Dealer-peek conditioning with renormalization.
-- Monte Carlo simulation at 10K, 50K, 100K, 250K, 500K and 1M samples, with
-  worker thread, progress and cancellation.
-- SQLite round history, CSV export, analytics and historical trends.
-- Configurable rules and editable probability profiles.
-- Compact always-on-top overlay with opacity control and system tray.
-- All data stored locally under `%LOCALAPPDATA%\BlackjackAssistant`.
+- Default language: Russian. Change it under **Settings → Language**; the
+  choice applies immediately and persists.
+- User data: `%LOCALAPPDATA%\BlackjackAssistant`
+  - `settings.json` — preferences, rules, profiles, regions
+  - `blackjack.db` — game history and statistics
+  - `logs/`, `exports/` — optional local diagnostics and CSV exports
+- Upgrades and uninstalls do not delete this folder.
 
-## Requirements
+## Build from source
 
-- Windows 10 or Windows 11, 64-bit.
-- Python 3.12+ only for running from source or rebuilding.
-- The packaged EXE does not require Python on the target PC.
-
-Pinned dependencies (`requirements.txt`):
-
-- PySide6 6.12.1
-- NumPy 2.5.4
-- opencv-python-headless 4.13.0.92
-- MSS 10.2.0
-- PyInstaller 6.22.3 (build only)
-- Pytest 9.2.0 (tests only)
-
-## Run from source
+Requirements: Windows 10/11 x64, Python 3.12, Inno Setup 6 for the installer.
 
 ```bat
 python -m venv .venv
-.venv\Scripts\activate
-python -m pip install -r requirements.txt
-python main.py
-```
-
-Run the tests:
-
-```bat
-python -m pytest -q
-```
-
-Run a packaged-style self-test (engine, settings, database, recognition imports,
-UI):
-
-```bat
-python main.py --selftest
-```
-
-## Using card recognition
-
-1. Open **Recognition** (`Ctrl+2`).
-2. Under **Player region**, click **Select region** and drag a rectangle around
-   the player card area in the game window.
-3. Repeat for the **Dealer region**.
-4. Click **Capture game screen** (`Capture player` / `Capture dealer` also work).
-5. Review the detected cards and confidence values.
-6. Correct any rank with the **Rank** dropdown. Low-confidence cards are marked
-   **needs confirmation** and are not applied automatically.
-7. Click **Apply to table**. Confident cards are added once; repeated captures
-   update existing slots instead of duplicating cards.
-8. Optional: enable **Auto-scan while playing** and choose a scan interval. It
-   only captures and recognizes pixels; it never clicks or plays the game.
-
-The region overlay covers the full virtual desktop and supports multiple
-monitors and DPI scaling. Recognition settings and regions are saved in
-`settings.json`. If card rendering, scale or theme changes, reselect the regions
-or adjust the confidence threshold.
-
-Manual entry remains available on the **Table** page at all times.
-
-## Using the table manually
-
-1. Enter the dealer upcard first.
-2. Enter the player's cards. Use the Player/Dealer toggle to switch hands.
-3. The recommendation, action EVs, probabilities and dealer distribution update
-   immediately.
-4. Click the action actually taken. It is recorded with the round but does not
-   change the entered cards.
-5. Use **Monte Carlo** to compare a sampled estimate with the exact EV.
-6. Click **End round** to record the result. If the dealer hand is complete, the
-   result is detected; otherwise choose the observed outcome.
-7. Review rounds in **History** and aggregate results in **Analytics**.
-
-Keyboard shortcuts:
-
-- `Ctrl+1` — Table
-- `Ctrl+2` — Recognition
-- `Ctrl+3` — Analytics
-- `Ctrl+4` — History
-- `Ctrl+5` — Settings
-- `Ctrl+M` — toggle compact window
-- `Ctrl+Z` — undo the last entered card
-
-## Build the EXE
-
-```bat
-build.bat
-```
-
-Outputs:
-
-- `dist\BlackjackAssistant.exe` — portable one-file build.
-- `dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe` — one-folder
-  launcher used as the installer source.
-
-Equivalent manual command:
-
-```bat
-python -m PyInstaller --noconfirm --clean --onefile --windowed ^
-    --name BlackjackAssistant --icon assets\app.ico ^
-    --add-data "assets;assets" ^
-    --add-data "i18n;i18n" ^
-    --hidden-import mss ^
-    --hidden-import cv2 ^
-    main.py
-```
-
-The executables are unsigned. Windows SmartScreen may warn on first launch; this
-project has no code-signing certificate.
-
-## Windows installer
-
-Install Inno Setup 6 on the build machine, then run:
-
-```bat
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pytest -q
 build_installer.bat
 ```
 
-Outputs:
+`build.bat` creates the one-file and one-folder builds; `build_installer.bat`
+also compiles `dist\BlackjackAssistant-Setup.exe`. Release packaging and checks
+are documented in [PROJECT_STATUS.md](PROJECT_STATUS.md) and the
+[Test Report](docs/TEST_REPORT.md).
 
-- `dist\BlackjackAssistant.exe` — portable one-file build.
-- `dist\BlackjackAssistant-Setup.exe` — bilingual Windows installer.
+## Documentation
 
-The installer selects the language from the Windows UI language and shows a
-language dialog. Silent installs can force a language:
-
-```bat
-BlackjackAssistant-Setup.exe /VERYSILENT /CURRENTUSER /LANG=russian /DIR="C:\Apps\BlackjackAssistant"
-BlackjackAssistant-Setup.exe /VERYSILENT /CURRENTUSER /LANG=english /DIR="C:\Apps\BlackjackAssistant"
-```
-
-A stable Inno Setup `AppId` provides upgrade-in-place behavior. Settings, the
-SQLite database, logs and exports under `%LOCALAPPDATA%\BlackjackAssistant` are
-never deleted by upgrade or uninstall.
-
-## Card-generation model
-
-The default profile treats every rank as equally likely:
-
-| Group | Probability |
-|---|---:|
-| A, 2, 3, 4, 5, 6, 7, 8, 9 | 1/13 each |
-| 10, J, Q, K combined | 4/13 |
-
-Each draw is independent. Previously seen cards are not removed and no
-card-counting or remaining-deck adjustment is performed. Users can edit the 13
-per-rank weights and save named profiles; weights are normalized to 100%.
-
-## Configurable rules
-
-Defaults:
-
-- Dealer stands on soft 17 (S17).
-- Blackjack pays 3:2.
-- Double allowed on any first two cards.
-- Double after split allowed.
-- Split allowed, up to 3 splits.
-- Hit split aces: off.
-- Re-split aces: off.
-- Late surrender allowed, losing half the bet.
-- Dealer peeks for blackjack.
-
-Every rule can be changed in **Settings**. The engine never recommends an action
-that the configured rules disable.
-
-## Data storage
-
-```text
-%LOCALAPPDATA%\BlackjackAssistant\
-  blackjack.db       SQLite database
-  settings.json      rules, profiles, language, recognition regions, preferences
-  logs\app.log       rotating application log
-  exports\           default CSV export folder
-```
-
-Set `BLACKJACK_ASSISTANT_DATA_DIR` to use another folder, for example for testing
-or a portable setup.
-
-## Tests
-
-Current result for this build: **190 passed**.
-
-Coverage includes card values, aces, soft/hard totals, blackjack, busts,
-probability profiles, exact EV, dealer-peek conditioning, recommendations,
-Monte Carlo agreement and cancellation, database persistence, CSV export,
-analytics, settings round-trips, rank recognition, multi-card recognition,
-confidence/uncertain handling, region parsing, duplicate-safe repeated captures,
-manual correction, recognition-to-engine integration, manual input, Russian/English
-switching, plural forms, translation-key parity, language persistence and the
-compact window.
-
-The packaged EXE additionally supports `--selftest`, which imports and exercises
-the engine, settings, database, recognition modules and UI in an offscreen
-temporary data directory.
-
-## Project layout
-
-```text
-.
-├── main.py                 Entry point and packaged self-test
-├── engine/                 Cards, hands, rules, dealer distribution, exact EV, Monte Carlo
-├── recognition/            Local capture, card detection, rank recognition, duplicate-safe sync
-├── i18n/                   Translator core and ru/en JSON catalogs
-├── ui/                     PySide6 pages, dialogs, state, recognition page, compact window
-├── database/               SQLite schema, records, statistics and CSV export
-├── config/                 Paths and persistent settings
-├── installer/              Bilingual Inno Setup script
-├── assets/                 Application icon and bundled SVG card deck
-├── tests/                  Pytest suite
-├── build.bat               One-file and one-folder build
-├── build_installer.bat     Build plus Inno Setup compilation
-├── requirements.txt
-├── README.md
-└── PROJECT_STATUS.md
-```
+- [User Guide](docs/USER_GUIDE.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Test Report](docs/TEST_REPORT.md)
+- [Project Status](PROJECT_STATUS.md)
+- [Release Notes v1.0.0](docs/RELEASE_NOTES_v1.0.0.md)
 
 ## Known limitations
 
-- Recognition is heuristic and template-based. It depends on the game's card
-  design, scale and rendering; reselect regions or adjust the confidence
-  threshold if detection accuracy drops.
-- Only ranks are recognized. Suits are assigned automatically and are visual
-  only.
-- Split recommendations are modelled mathematically, but the manual table tracks
-  one live player hand; it does not manage separate split hands interactively.
-- The displayed SPLIT probability summary covers two hands and does not expand
-  re-splits. Exact split EV does model the configured re-split limit.
-- Monte Carlo SPLIT simulation does not re-split; exact EV is the reference.
-- Real RADMIR rules and card generation are unverified assumptions.
-- The executables and installer are unsigned.
+- Live RADMIR RP compatibility is unverified; use the offline tester first.
+- Recognition is tuned for standard light-faced playing cards. Unusual card
+  skins, heavy overlap, animation or very small cards can reduce confidence.
+- Suit recognition is best-effort; rank recognition is the primary signal.
+- The table models one player hand. Split EV is calculated, but interactive
+  multi-hand play and re-splitting in Monte Carlo are not simulated.
+- Server-side rules and the game's random generator cannot be verified from a
+  desktop application.
+- The executables are unsigned, so SmartScreen may show a warning.
 
-## Release assets
+## Tests
 
-GitHub release `v0.2.0` publishes:
+The Stage 3 suite contains deterministic engine/probability tests, independent
+mathematical checks, session/database tests, localization checks, card-asset
+validation, recognition tests and Qt UI regression tests. The last local run
+passed **233 tests**. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the
+exact command, environment and scope.
 
-- `BlackjackAssistant.exe` — portable one-file build.
-- `BlackjackAssistant-Setup.exe` — bilingual Windows installer.
-- `BlackjackAssistant-Source.zip` — complete Stage 2 source.
+## License and disclaimer
 
-See `PROJECT_STATUS.md` for verification details and build sizes.
+Use at your own risk. This assistant provides mathematical estimates, not
+guaranteed outcomes. Gambling involves risk. Follow the rules of the platform
+you use and applicable law.

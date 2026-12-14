@@ -15,7 +15,7 @@ from engine.rules import Rules
 
 from .paths import settings_path
 
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 
 
 def _region(value: Any) -> dict[str, int] | None:
@@ -31,6 +31,28 @@ def _region(value: Any) -> dict[str, int] | None:
     except (KeyError, TypeError, ValueError):
         return None
     if region["width"] <= 0 or region["height"] <= 0:
+        return None
+    return region
+
+
+def _relative_region(value: Any) -> dict[str, float] | None:
+    """Offline-test regions are stored relative to the imported image."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        region = {
+            "x": float(value["x"]),
+            "y": float(value["y"]),
+            "width": float(value["width"]),
+            "height": float(value["height"]),
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(0.0 <= region[key] <= 1.0 for key in ("x", "y", "width", "height")):
+        return None
+    if region["width"] <= 0 or region["height"] <= 0:
+        return None
+    if region["x"] + region["width"] > 1.001 or region["y"] + region["height"] > 1.001:
         return None
     return region
 
@@ -55,6 +77,10 @@ class AppSettings:
     recognition_threshold: float = 0.55
     recognition_auto_scan: bool = False
     recognition_interval_ms: int = 1500
+
+    # Stage 3 offline screenshot tester.  Regions are fractions of the image.
+    test_player_region: dict[str, float] | None = None
+    test_dealer_region: dict[str, float] | None = None
 
     # ------------------------------------------------------------------
     def active(self) -> ProbabilityProfile:
@@ -100,6 +126,8 @@ class AppSettings:
             "recognition_threshold": self.recognition_threshold,
             "recognition_auto_scan": self.recognition_auto_scan,
             "recognition_interval_ms": self.recognition_interval_ms,
+            "test_player_region": self.test_player_region,
+            "test_dealer_region": self.test_dealer_region,
         }
 
     @classmethod
@@ -133,6 +161,8 @@ class AppSettings:
             recognition_threshold=float(data.get("recognition_threshold", 0.55)),
             recognition_auto_scan=bool(data.get("recognition_auto_scan", False)),
             recognition_interval_ms=int(data.get("recognition_interval_ms", 1500)),
+            test_player_region=_relative_region(data.get("test_player_region")),
+            test_dealer_region=_relative_region(data.get("test_dealer_region")),
         )
         if settings.active_profile not in settings.profiles:
             settings.active_profile = next(iter(settings.profiles))

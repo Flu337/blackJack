@@ -2,6 +2,12 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+set "PYTHON=.venv\Scripts\python.exe"
+if not exist "%PYTHON%" (
+    echo The virtual environment is missing. Run build.bat first.
+    goto :error
+)
+
 echo Running the standard build first (tests, one-file EXE, one-folder bundle)...
 call build.bat
 if errorlevel 1 goto :error
@@ -28,10 +34,16 @@ echo Compiling the Windows installer...
 "%ISCC%" /Qp installer\BlackjackAssistant.iss
 if errorlevel 1 goto :error
 
+echo Packaging portable one-folder and source archives...
+"%PYTHON%" tools\package_release.py
+if errorlevel 1 goto :error
+
 echo.
 echo Installer build complete:
 echo   dist\BlackjackAssistant.exe
 echo   dist\BlackjackAssistant-Setup.exe
+echo   dist\BlackjackAssistant-Windows-x64.zip
+echo   dist\BlackjackAssistant-Source.zip
 exit /b 0
 
 :error

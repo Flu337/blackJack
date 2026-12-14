@@ -13,7 +13,7 @@
 
 #define MyAppName "Blackjack Assistant RADMIR RP"
 #define MyAppShortName "Blackjack Assistant"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "Flu337"
 #define MyAppURL "https://github.com/Flu337/blackJack"
 #define MyAppExeName "BlackjackAssistant.exe"
@@ -28,7 +28,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-VersionInfoVersion=0.2.0.0
+VersionInfoVersion=1.0.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} installer
 VersionInfoProductName={#MyAppName}

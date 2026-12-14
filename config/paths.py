@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 APP_NAME = "BlackjackAssistant"
 APP_TITLE = "Blackjack Assistant RADMIR RP"
-APP_VERSION = "0.2.0"
+APP_VERSION = "1.0.0"
 
 DATA_ENV_OVERRIDE = "BLACKJACK_ASSISTANT_DATA_DIR"
 
@@ -46,6 +47,14 @@ def export_dir() -> Path:
     return path
 
 
+def resource_root() -> Path:
+    """Directory containing bundled read-only assets (source or PyInstaller)."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        return Path(bundle)
+    return Path(__file__).resolve().parent.parent
+
+
 __all__ = [
     "APP_NAME",
     "APP_TITLE",
@@ -55,4 +64,5 @@ __all__ = [
     "database_path",
     "logs_dir",
     "export_dir",
+    "resource_root",
 ]

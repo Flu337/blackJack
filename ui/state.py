@@ -41,6 +41,20 @@ class GameState(QObject):
         self._analysis_valid = False
         self._analysis = None
 
+    @property
+    def dealer_upcard(self) -> Card | None:
+        """The only dealer card visible while the player is deciding."""
+        return self.dealer_cards[0] if self.dealer_cards else None
+
+    @property
+    def dealer_upcard_cards(self) -> list[Card]:
+        """Explicit upcard-only view for the decision engine.
+
+        Dealer cards after the first one are the hole/final cards.  They belong
+        to settlement and history, never to hit/stand/double/split EV.
+        """
+        return self.dealer_cards[:1]
+
     def analysis(self) -> Analysis | None:
         if self._analysis_valid:
             return self._analysis
@@ -51,7 +65,7 @@ class GameState(QObject):
         try:
             self._analysis = analyze(
                 self.player_cards,
-                self.dealer_cards,
+                self.dealer_upcard_cards,
                 self.settings.rules,
                 self.settings.active(),
             )
@@ -146,6 +160,12 @@ class GameState(QObject):
     def new_round(self) -> None:
         self.clear_cards()
         self.round_number += 1
+        self.changed.emit()
+
+    def reset_rounds(self) -> None:
+        """Reset the session counter without touching saved round history."""
+        self.clear_cards()
+        self.round_number = 0
         self.changed.emit()
 
     def select_action(self, action: str) -> None:

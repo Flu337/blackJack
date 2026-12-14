@@ -113,7 +113,7 @@ class MonteCarloDialog(QDialog):
 
         hand_row = QHBoxLayout()
         player_text = " ".join(c.rank for c in state.player_cards)
-        dealer_text = " ".join(c.rank for c in state.dealer_cards)
+        dealer_text = " ".join(c.rank for c in state.dealer_cards[:1])
         hand_row.addWidget(QLabel(t("mc.player", cards=player_text)))
         hand_row.addSpacing(16)
         hand_row.addWidget(QLabel(t("mc.dealer", cards=dealer_text)))
@@ -247,7 +247,7 @@ class MonteCarloDialog(QDialog):
             self.state.settings.rules,
             self.state.settings.active(),
             list(self.state.player_cards),
-            list(self.state.dealer_cards),
+            list(self.state.dealer_cards[:1]),
             action,
             samples,
             self,

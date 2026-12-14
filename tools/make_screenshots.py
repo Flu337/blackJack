@@ -78,7 +78,7 @@ def main() -> int:
     db = Database()
     seed(db, settings.active().name)
     window = MainWindow(store, db)
-    window.resize(1360, 880)
+    window.resize(1440, 1000)
     window.show()
     QTest.qWait(250)
 
@@ -89,7 +89,6 @@ def main() -> int:
     state.add_card("8", "hearts")
     state.set_target("dealer")
     state.add_card("6", "clubs")
-    state.add_card("10", "diamonds")
     state.set_target("player")
     window.table.refresh()
     QTest.qWait(150)
@@ -97,13 +96,24 @@ def main() -> int:
 
     window.open_page(1)
     QTest.qWait(180)
-    window.grab().save(str(shots / "analytics.png"))
+    window.grab().save(str(shots / "recognition.png"))
 
     window.open_page(2)
+    window.test_recognition._load_example()
+    window.test_recognition._detect()
+    window.test_recognition._refresh_all()
+    QTest.qWait(200)
+    window.grab().save(str(shots / "test-recognition.png"))
+
+    window.open_page(3)
+    QTest.qWait(180)
+    window.grab().save(str(shots / "analytics.png"))
+
+    window.open_page(4)
     QTest.qWait(180)
     window.grab().save(str(shots / "history.png"))
 
-    window.open_page(3)
+    window.open_page(5)
     QTest.qWait(180)
     window.grab().save(str(shots / "settings.png"))
 

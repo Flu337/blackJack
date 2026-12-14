@@ -36,6 +36,7 @@ from recognition.regions import CaptureRegion
 from recognition.sync import RecognitionSession, SyncPlan
 
 from . import theme
+from .card_assets import SUITS, suit_icon
 from .localized import LocalizedMixin
 from .region_selector import RegionSelectionOverlay, _bgr_to_pixmap
 from .state import GameState
@@ -64,6 +65,9 @@ class RecognitionPage(LocalizedMixin, QWidget):
             target: [] for target in TARGETS
         }
         self._combos: dict[str, dict[int, QComboBox]] = {
+            target: {} for target in TARGETS
+        }
+        self._suit_combos: dict[str, dict[int, QComboBox]] = {
             target: {} for target in TARGETS
         }
         self._preview_pixmaps: dict[str, object] = {}
@@ -102,6 +106,9 @@ class RecognitionPage(LocalizedMixin, QWidget):
         local_badge = self.localized_label("common.local_only", "badge")
         local_badge.setProperty("tone", "good")
         header.addWidget(local_badge)
+        live_badge = self.localized_label("recognition.mode_live", "badge")
+        live_badge.setProperty("tone", "warn")
+        header.addWidget(live_badge)
         layout.addLayout(header)
 
         privacy = QFrame()
@@ -264,7 +271,7 @@ class RecognitionPage(LocalizedMixin, QWidget):
                     "fieldLabel",
                 )
             )
-            table = QTableWidget(0, 4)
+            table = QTableWidget(0, 5)
             table.verticalHeader().setVisible(False)
             table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
             table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
@@ -311,6 +318,7 @@ class RecognitionPage(LocalizedMixin, QWidget):
                 [
                     t("recognition.col_slot"),
                     t("recognition.col_rank"),
+                    t("recognition.col_suit"),
                     t("recognition.col_confidence"),
                     t("recognition.col_status"),
                 ]
@@ -562,7 +570,7 @@ class RecognitionPage(LocalizedMixin, QWidget):
         item.setTextAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
-        table.setItem(row, 3, item)
+        table.setItem(row, 4, item)
 
     def _refresh_table(self, target: str) -> None:
         table = self.tables[target]
@@ -597,13 +605,31 @@ class RecognitionPage(LocalizedMixin, QWidget):
             table.setCellWidget(row, 1, combo)
             self._combos[target][detection.slot] = combo
 
+            suit_combo = QComboBox()
+            suit_combo.addItem("—", None)
+            for suit in SUITS:
+                suit_combo.addItem(suit_icon(suit, 14), t(f"suit.{suit}"), suit)
+            suit_combo.blockSignals(True)
+            suit_index = suit_combo.findData(detection.suit)
+            suit_combo.setCurrentIndex(suit_index if suit_index >= 0 else 0)
+            suit_combo.blockSignals(False)
+            suit_combo.currentIndexChanged.connect(
+                lambda _i, tg=target, slot=detection.slot, cb=suit_combo: (
+                    self._suit_changed(tg, slot, cb)
+                )
+            )
+            table.setCellWidget(row, 2, suit_combo)
+            self._suit_combos[target][detection.slot] = suit_combo
+
             confidence = QTableWidgetItem(
-                f"{detection.confidence * 100:.1f}%" if detection.rank else "—"
+                f"{detection.confidence * 100:.1f}%"
+                if detection.rank
+                else "—"
             )
             confidence.setTextAlignment(
                 Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter
             )
-            table.setItem(row, 2, confidence)
+            table.setItem(row, 3, confidence)
 
             if detection.rank is None or detection.uncertain:
                 self._set_row_status(
@@ -617,6 +643,40 @@ class RecognitionPage(LocalizedMixin, QWidget):
                 self._set_row_status(
                     table, row, t("recognition.status_confident"), theme.TEXT_MUTED
                 )
+
+    def _update_row(self, target: str, slot: int) -> None:
+        table = self.tables[target]
+        row = next(
+            (i for i, d in enumerate(self._detections[target]) if d.slot == slot),
+            None,
+        )
+        if row is None:
+            return
+        detection = self._detections[target][row]
+        confidence = QTableWidgetItem(
+            f"{detection.confidence * 100:.1f}%" if detection.rank else "—"
+        )
+        confidence.setTextAlignment(
+            Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter
+        )
+        table.setItem(row, 3, confidence)
+        cards = (
+            self.state.player_cards
+            if target == "player"
+            else self.state.dealer_cards
+        )
+        if detection.rank is None or detection.uncertain:
+            self._set_row_status(
+                table, row, t("recognition.status_uncertain"), theme.GOLD
+            )
+        elif detection.slot < len(cards):
+            self._set_row_status(
+                table, row, t("recognition.status_applied"), theme.GREEN
+            )
+        else:
+            self._set_row_status(
+                table, row, t("recognition.status_confident"), theme.TEXT_MUTED
+            )
 
     def _rank_changed(self, target: str, slot: int, combo: QComboBox) -> None:
         rank = combo.currentData()
@@ -635,24 +695,40 @@ class RecognitionPage(LocalizedMixin, QWidget):
             else:
                 detections[index] = replace(detection, rank=None, uncertain=True)
             break
-        self._refresh_table(target)
+        self._update_row(target, slot)
         self._set_status("recognition.manual_correction")
 
     def _current_detections(self, target: str) -> list[CardDetection]:
         detections = list(self._detections[target])
         combos = self._combos[target]
+        suit_combos = self._suit_combos[target]
         result: list[CardDetection] = []
         for detection in detections:
             combo = combos.get(detection.slot)
             rank = combo.currentData() if combo is not None else detection.rank
+            suit_combo = suit_combos.get(detection.slot)
+            suit = suit_combo.currentData() if suit_combo is not None else detection.suit
             result.append(
                 replace(
                     detection,
                     rank=normalize_detected_rank(rank),
+                    suit=suit,
+                    suit_confidence=1.0 if suit else detection.suit_confidence,
                     uncertain=False if rank else detection.uncertain,
                 )
             )
         return result
+
+    def _suit_changed(self, target: str, slot: int, combo: QComboBox) -> None:
+        suit = combo.currentData()
+        for index, detection in enumerate(self._detections[target]):
+            if detection.slot != slot:
+                continue
+            self._detections[target][index] = replace(
+                detection, suit=suit, suit_confidence=1.0 if suit else 0.0
+            )
+            break
+        self._set_status("recognition.manual_correction")
 
     def _apply_target(
         self, target: str, *, confirm_all: bool, notify: bool = True
@@ -673,10 +749,16 @@ class RecognitionPage(LocalizedMixin, QWidget):
             generation=self.state.generation,
             confirm_all=confirm_all,
         )
+        by_slot = {
+            detection.slot: detection
+            for detection in (self._current_detections(target) if confirm_all else self._detections[target])
+        }
         for slot, rank in plan.updates:
-            self.state.replace_card(target, slot, rank)
-        for _slot, rank in plan.additions:
-            self.state.add_card_to(target, rank)
+            suit = by_slot.get(slot).suit if by_slot.get(slot) else None
+            self.state.replace_card(target, slot, rank, suit)
+        for slot, rank in plan.additions:
+            suit = by_slot.get(slot).suit if by_slot.get(slot) else None
+            self.state.add_card_to(target, rank, suit)
         self._refresh_table(target)
         added = len(plan.additions) + len(plan.updates)
         if added:
