@@ -47,7 +47,7 @@ The release adds:
 | Fresh install / upgrade / uninstall verification | Complete |
 | Automated test suite | 233 passed |
 | Live RADMIR RP testing | **UNVERIFIED — game unavailable** |
-| v1.0.0 GitHub release and assets | Packaging verified; publication pending |
+| v1.0.0 GitHub release and assets | Complete — assets verified |
 
 ## 3. Test evidence
 
