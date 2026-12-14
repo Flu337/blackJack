@@ -1,0 +1,90 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build portable EXE
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed `
+            --name BlackjackAssistant `
+            --icon assets\app.ico `
+            --add-data "assets;assets" `
+            main.py
+
+      - name: Build installer source bundle
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed `
+            --name BlackjackAssistantOnedir `
+            --icon assets\app.ico `
+            --add-data "assets;assets" `
+            main.py
+
+      - name: Verify packaged EXEs
+        shell: pwsh
+        run: |
+          $one = Start-Process -FilePath ".\dist\BlackjackAssistant.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if ($one.ExitCode -ne 0) { throw "One-file self-test failed: $($one.ExitCode)" }
+          $dir = Start-Process -FilePath ".\dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if ($dir.ExitCode -ne 0) { throw "One-folder self-test failed: $($dir.ExitCode)" }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "C:\Program Files (x86)\Inno Setup*\ISCC.exe", "C:\Program Files\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw "Inno Setup compiler not found" }
+          & $iscc.FullName installer\BlackjackAssistant.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed" }
+
+      - name: Build source archive
+        shell: pwsh
+        run: |
+          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
+          Compress-Archive -Path $files -DestinationPath dist\BlackjackAssistant-Source.zip -Force
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Blackjack Assistant RADMIR RP v0.1.0"
+          body: |
+            Stage 1 Windows release of Blackjack Assistant RADMIR RP.
+
+            Assets:
+            - `BlackjackAssistant.exe` — portable one-file build
+            - `BlackjackAssistant-Setup.exe` — Windows installer
+            - `BlackjackAssistant-Source.zip` — complete Stage 1 source
+
+            Stage 1 uses manual card entry only. Screen capture, OCR and automatic
+            card recognition are not included.
+          files: |
+            dist/BlackjackAssistant.exe
+            dist/BlackjackAssistant-Setup.exe
+            dist/BlackjackAssistant-Source.zip
+          fail_on_unmatched_files: true

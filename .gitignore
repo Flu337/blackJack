@@ -1,0 +1,58 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and local tooling
+.venv/
+venv/
+env/
+ENV/
+
+# PyInstaller and local build output
+build/
+dist/
+*.spec
+*.log
+
+# Local installers and archives (published on GitHub Releases instead)
+BlackjackAssistant-Setup.exe
+BlackjackAssistant-Source.zip
+BlackjackAssistant_Stage1_*.zip
+
+# User data: never commit local databases, settings, logs or exports
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+settings.json
+exports/
+logs/
+shots/
+
+# Screenshots and generated preview files
+*.png.tmp
+screenshot_*.png
+
+# Secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+secrets.json
+token.txt
+
+# Windows / editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/

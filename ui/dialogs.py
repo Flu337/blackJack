@@ -1,0 +1,219 @@
+"""Dialogs for ending a round and confirming destructive actions."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from engine.analysis import settled_result
+from engine.hand import hand_value
+
+from . import theme
+from .widgets import Divider
+
+
+class EndRoundDialog(QDialog):
+    """Collects outcome, bet and notes, then lets the caller persist the round."""
+
+    def __init__(self, state, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.state = state
+        self.setWindowTitle("End Round")
+        self.setMinimumWidth(520)
+        self.result: dict | None = None
+
+        player = hand_value(state.player_cards)
+        dealer = hand_value(state.dealer_cards) if state.dealer_cards else None
+        auto = settled_result(
+            state.player_cards,
+            state.dealer_cards,
+            state.settings.rules,
+            state.settings.bet,
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+
+        title = QLabel("End round")
+        title.setObjectName("pageTitle")
+        title.setStyleSheet("font-size: 16pt;")
+        layout.addWidget(title)
+        subtitle = QLabel("Record the result in the local database and start a new round.")
+        subtitle.setObjectName("pageSubtitle")
+        layout.addWidget(subtitle)
+
+        info = QFrame()
+        info.setObjectName("panel")
+        info_layout = QGridLayout(info)
+        info_layout.setContentsMargins(16, 12, 16, 12)
+        info_layout.setHorizontalSpacing(18)
+        info_layout.setVerticalSpacing(6)
+        info_layout.addWidget(QLabel("Player"), 0, 0)
+        info_layout.addWidget(QLabel(" ".join(c.rank for c in state.player_cards) or "\u2014"), 0, 1)
+        info_layout.addWidget(QLabel("Dealer"), 0, 2)
+        info_layout.addWidget(
+            QLabel(" ".join(c.rank for c in state.dealer_cards) or "not entered"), 0, 3
+        )
+        info_layout.addWidget(QLabel("Total"), 1, 0)
+        info_layout.addWidget(QLabel(player.label()), 1, 1)
+        info_layout.addWidget(QLabel("Dealer total"), 1, 2)
+        info_layout.addWidget(QLabel(dealer.label() if dealer else "\u2014"), 1, 3)
+        info_layout.setColumnStretch(1, 1)
+        info_layout.setColumnStretch(3, 1)
+        layout.addWidget(info)
+
+        outcome_title = QLabel("RESULT")
+        outcome_title.setObjectName("sectionTitle")
+        layout.addWidget(outcome_title)
+        outcome_row = QHBoxLayout()
+        self.outcome_group = QButtonGroup(self)
+        outcomes = [
+            ("win", "Win", theme.GREEN),
+            ("loss", "Loss", theme.RED),
+            ("push", "Push", theme.GOLD),
+            ("surrender", "Surrender", theme.TEXT_MUTED),
+        ]
+        auto_outcome = auto[0] if auto else None
+        for key, label, color in outcomes:
+            button = QPushButton(label)
+            button.setProperty("role", "action")
+            button.setCheckable(True)
+            button.setStyleSheet(f"QPushButton {{ color: {color}; }}")
+            if auto_outcome == key:
+                button.setChecked(True)
+            button.clicked.connect(self._update_preview)
+            self.outcome_group.addButton(button)
+            outcome_row.addWidget(button)
+        if auto_outcome is None:
+            self.outcome_group.buttons()[0].setChecked(True)
+        layout.addLayout(outcome_row)
+
+        form = QGridLayout()
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(10)
+        form.addWidget(QLabel("Action taken"), 0, 0)
+        self.action_combo = QComboBox()
+        analysis = state.analysis()
+        available = analysis.available_actions if analysis else []
+        chosen = state.effective_action()
+        if available:
+            for action in available:
+                self.action_combo.addItem(action)
+            if chosen in available:
+                self.action_combo.setCurrentText(chosen)
+        else:
+            self.action_combo.addItem(chosen or "UNKNOWN")
+        form.addWidget(self.action_combo, 0, 1)
+        form.addWidget(QLabel("Bet"), 1, 0)
+        self.bet_spin = QDoubleSpinBox()
+        self.bet_spin.setRange(0.01, 1_000_000.0)
+        self.bet_spin.setDecimals(2)
+        self.bet_spin.setPrefix("$ ")
+        self.bet_spin.setValue(max(0.01, float(state.settings.bet)))
+        self.bet_spin.valueChanged.connect(self._update_preview)
+        form.addWidget(self.bet_spin, 1, 1)
+        form.addWidget(QLabel("Note (optional)"), 2, 0)
+        self.notes_edit = QLineEdit()
+        self.notes_edit.setPlaceholderText("e.g. dealer natural, misread card, table change")
+        form.addWidget(self.notes_edit, 2, 1)
+        form.setColumnStretch(1, 1)
+        layout.addLayout(form)
+
+        self.detected = QLabel("")
+        self.detected.setObjectName("hint")
+        self.detected.setWordWrap(True)
+        if auto:
+            self.detected.setText(
+                f"Dealer hand is complete: result detected as {auto[0].upper()} "
+                f"(net {auto[1]:+.2f})."
+            )
+        else:
+            self.detected.setText(
+                "Dealer hand is incomplete, so choose the observed result manually."
+            )
+        layout.addWidget(self.detected)
+
+        Divider()
+        net_row = QHBoxLayout()
+        net_row.addWidget(QLabel("Net result"))
+        self.net_label = QLabel("")
+        self.net_label.setStyleSheet(f"font-size: 15pt; font-weight: 800; color: {theme.GOLD};")
+        net_row.addWidget(self.net_label)
+        net_row.addStretch(1)
+        layout.addLayout(net_row)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("Save round")
+        save.setProperty("role", "primary")
+        save.clicked.connect(self._accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+        self._update_preview()
+
+    # ------------------------------------------------------------------
+    def _selected_outcome(self) -> str:
+        button = self.outcome_group.checkedButton()
+        return button.text().lower() if button else "push"
+
+    def _compute_net(self, outcome: str, bet: float) -> float:
+        auto = settled_result(
+            self.state.player_cards,
+            self.state.dealer_cards,
+            self.state.settings.rules,
+            bet,
+        )
+        if auto is not None and auto[0] == outcome:
+            return auto[1]
+        if outcome == "surrender":
+            return -bet * self.state.settings.rules.surrender_fraction
+        if outcome == "win":
+            player = hand_value(self.state.player_cards)
+            payout = (
+                self.state.settings.rules.blackjack_payout
+                if player.is_blackjack
+                else 1.0
+            )
+            return bet * payout
+        if outcome == "loss":
+            return -bet
+        return 0.0
+
+    def _update_preview(self) -> None:
+        outcome = self._selected_outcome()
+        net = self._compute_net(outcome, self.bet_spin.value())
+        color = theme.GREEN if net > 0 else theme.RED if net < 0 else theme.GOLD
+        self.net_label.setText(f"{net:+.2f}")
+        self.net_label.setStyleSheet(f"font-size: 15pt; font-weight: 800; color: {color};")
+
+    def _accept(self) -> None:
+        outcome = self._selected_outcome()
+        bet = float(self.bet_spin.value())
+        self.result = {
+            "outcome": outcome,
+            "bet": bet,
+            "net": self._compute_net(outcome, bet),
+            "action": self.action_combo.currentText(),
+            "notes": self.notes_edit.text().strip(),
+        }
+        self.accept()
+
+
+__all__ = ["EndRoundDialog"]
