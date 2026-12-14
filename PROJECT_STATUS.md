@@ -1,6 +1,6 @@
 # PROJECT STATUS — Blackjack Assistant RADMIR RP
 
-**Version:** 1.0.0  
+**Version:** 0.1.1  
 **Stage:** 1 — core Windows application  
 **Status:** Implemented, tested and packaged  
 **Date:** 2026-12-14  
@@ -53,9 +53,14 @@ recognition and game integration. No Stage 2 feature has been implemented.
 
 ### Interface
 
-- [x] Dark desktop UI built with PySide6.
-- [x] Table page with dealer/player panels and recommendation panel.
-- [x] Probability panel with win/loss/push, bust, total and dealer-bust bars.
+- [x] Professional charcoal and felt-green desktop UI built with PySide6.
+- [x] Complete local SVG deck: 52 unique card faces plus a custom card back.
+- [x] Rank and suit selection, with automatic suit assignment when unknown.
+  Suits are visual only and never change card probabilities.
+- [x] Felt blackjack table with dealer/player card rows, hole-card back and
+  persistent hand totals.
+- [x] Suit and rank artwork is bundled locally; no runtime network requests.
+- [x] Recommendation panel with win/loss/push, bust, total and dealer-bust bars.
 - [x] Action EV comparison.
 - [x] Compact overlay window with always-on-top toggle, opacity slider,
   dragging, resizing and a close/hide button.
@@ -122,6 +127,10 @@ build.bat                        reproducible one-file and one-folder build
 GUI, mathematics and storage are kept separate. The engine can be imported and
 tested without creating a QApplication.
 
+`ui/card_assets.py` resolves the bundled SVG deck in `assets/cards/`; the deck is
+also generated reproducibly by `tools/generate_card_assets.py`. All 53 assets are
+packaged by the existing `--add-data "assets;assets"` build option.
+
 ## 4. Dependencies
 
 Runtime:
@@ -155,7 +164,7 @@ python -m pytest -q
 Result:
 
 ```text
-91 passed in 0.47s
+152 passed in 0.98s
 ```
 
 Coverage includes:
@@ -226,10 +235,10 @@ Built with PyInstaller 6.22.3 on Windows, Python 3.12.10, 64-bit.
 
 | Artifact | Path | Size |
 |---|---|---:|
-| One-file EXE | `dist\BlackjackAssistant.exe` | 59,409,482 bytes (56.7 MiB) |
-| One-folder launcher | `dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe` | 4,630,935 bytes |
-| One-folder distribution | `dist\BlackjackAssistantOnedir\` | 150,305,744 bytes (143.3 MiB) total |
-| Windows installer | `dist\BlackjackAssistant-Setup.exe` | 41,990,540 bytes (40.0 MiB) |
+| One-file EXE | `dist\BlackjackAssistant.exe` | 59,526,831 bytes (56.8 MiB) |
+| One-folder launcher | `dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe` | 4,638,676 bytes |
+| One-folder distribution | `dist\BlackjackAssistantOnedir\` | 150,720,944 bytes (143.7 MiB) total |
+| Windows installer | `dist\BlackjackAssistant-Setup.exe` | 42,034,302 bytes (40.1 MiB) |
 
 Both builds use:
 
@@ -312,9 +321,9 @@ generation, not a verified description of the server implementation.
    verified. Incorrect configured rules will produce incorrect recommendations.
 5. **No automatic input.** Stage 1 requires manual card entry.
 6. **Unsigned executable.** Windows SmartScreen may warn on first launch.
-7. **No installer.** The application is distributed as portable one-file and
-   one-folder builds.
-8. **English-only UI.** No localization is included.
+7. **English-only UI.** No localization is included; the Stage 2 localization
+   work should keep engine and UI strings separate.
+8. **No installer signing certificate.** The Inno Setup installer is unsigned.
 
 These limitations do not affect the core Stage 1 workflows: manual entry, exact
 mathematics, recommendations, simulation, persistence and analytics.
@@ -387,8 +396,8 @@ Stage 2 is not started. Planned work:
 - [x] Packaged self-test and visible smoke test passing.
 - [x] `README.md`.
 - [x] `PROJECT_STATUS.md`.
-- [x] Source ZIP archive.
-- [x] Release ZIP with the one-file executable.
+- [x] Source ZIP archive (`BlackjackAssistant-Source.zip`).
+- [x] Release packages: portable EXE, Windows installer and source ZIP.
 
 Stage 2 should begin from the existing engine and `GameState` integration points;
 the mathematics, storage and recommendation layers do not need to be rewritten.

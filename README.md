@@ -11,8 +11,20 @@ to a game server and does not guarantee any table result.
 
 ---
 
+## Screenshots
+
+![Blackjack table](docs/screenshots/table.png)
+
+![Compact mode](docs/screenshots/compact.png)
+
+![Analytics](docs/screenshots/analytics.png)
+
 ## Features
 
+- Realistic local SVG playing cards for all 52 rank/suit combinations, with a
+  custom card back and automatic suit assignment when the suit is unknown.
+- Blackjack-inspired felt table with dealer/player card rows and a compact,
+  readable recommendation rail.
 - Manual player and dealer card entry (`2`-`10`, `J`, `Q`, `K`, `A`).
 - Player/dealer input target, undo, clear, bet, new round and end round.
 - Automatic hard/soft totals, ace handling and blackjack detection.
@@ -204,7 +216,7 @@ busts, probability profiles, the exact EV engine, dealer-peek conditioning,
 recommendations, Monte Carlo agreement with the exact engine, cancellation,
 database persistence, CSV export, analytics queries and settings round-trips.
 
-Current result for this build: **91 passed**.
+Current result for this build: **152 passed**.
 
 The packaged EXE additionally supports `--selftest`, which imports the engine,
 settings, database and UI in an offscreen temporary data directory.
@@ -228,6 +240,9 @@ settings, database and UI in an offscreen temporary data directory.
 
 The `installer/` directory contains the Inno Setup script. The
 `.github/workflows/` directory contains the Windows build and release workflows.
+`assets/cards/` contains the 53 bundled SVG card assets, `tools/` contains the
+asset generator and screenshot utility, and `docs/screenshots/` contains the
+README images.
 
 ## Known limitations
 

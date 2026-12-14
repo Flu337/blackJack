@@ -1,9 +1,9 @@
-"""Frameless always-on-top compact overlay."""
+"""Frameless always-on-top compact overlay with real card graphics."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -23,6 +23,41 @@ from .state import GameState
 from .widgets import CardRow
 
 
+def _total(cards, *, dealer: bool = False) -> str:
+    if not cards:
+        return "—"
+    value = hand_value(cards)
+    if value.is_blackjack:
+        return "BJ"
+    if dealer and len(cards) == 1:
+        return f"{value.total}+"
+    return f"{value.total}{'s' if value.soft else ''}"
+
+
+def _control_icon(kind: str) -> QIcon:
+    """Small line icons for the frameless compact header."""
+    pixmap = QPixmap(18, 18)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(theme.ACCENT), 1.6)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    if kind == "pin":
+        painter.drawLine(9, 3, 9, 8)
+        painter.drawLine(6, 5, 12, 5)
+        painter.drawLine(7, 8, 11, 8)
+        painter.drawLine(9, 8, 9, 15)
+    elif kind == "open":
+        painter.drawRect(3, 4, 12, 11)
+        painter.drawLine(3, 7, 15, 7)
+        painter.drawLine(6, 10, 10, 10)
+    else:
+        painter.drawLine(4, 13, 14, 13)
+    painter.end()
+    return QIcon(pixmap)
+
+
 class CompactWindow(QWidget):
     open_main = Signal()
     hidden = Signal()
@@ -33,15 +68,15 @@ class CompactWindow(QWidget):
         super().__init__(parent)
         self.settings = settings
         self._drag_offset: QPoint | None = None
-        self.setWindowTitle("Blackjack Assistant \u2014 Compact")
+        self.setWindowTitle("Blackjack Assistant — Compact")
         self.setWindowFlags(
             Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMinimumSize(400, 360)
-        self.resize(440, 380)
+        self.setMinimumSize(430, 365)
+        self.resize(470, 420)
         self._build()
         self.apply_settings(settings)
         self.setWindowOpacity(settings.compact_opacity)
@@ -51,10 +86,6 @@ class CompactWindow(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         self.root = QFrame()
         self.root.setObjectName("compactRoot")
-        self.root.setStyleSheet(
-            f"QFrame#compactRoot {{ background: {theme.BG_ALT}; "
-            f"border: 1px solid {theme.BORDER_LIGHT}; border-radius: 14px; }}"
-        )
         outer.addWidget(self.root)
         layout = QVBoxLayout(self.root)
         layout.setContentsMargins(14, 10, 14, 10)
@@ -62,114 +93,132 @@ class CompactWindow(QWidget):
 
         header = QHBoxLayout()
         header.setSpacing(6)
-        dot = QLabel("\u25cf")
-        dot.setStyleSheet(f"color: {theme.GOLD}; font-size: 8pt;")
-        title = QLabel("RADMIR \u00b7 BLACKJACK")
-        title.setStyleSheet(
-            f"color: {theme.TEXT_MUTED}; font-size: 8pt; font-weight: 800; letter-spacing: 1px;"
-        )
-        self.round_label = QLabel("R1")
+        brand = QVBoxLayout()
+        brand.setSpacing(0)
+        title = QLabel("BLACKJACK")
+        title.setObjectName("compactTitle")
+        subtitle = QLabel("RADMIR RP · ASSISTANT")
+        subtitle.setObjectName("compactSubtitle")
+        brand.addWidget(title)
+        brand.addWidget(subtitle)
+        header.addLayout(brand)
+        self.round_label = QLabel("R01")
         self.round_label.setObjectName("badge")
-        self.pin_button = QPushButton("PIN")
-        self.pin_button.setProperty("role", "ghost")
-        self.pin_button.setCheckable(True)
-        self.pin_button.setToolTip("Toggle always-on-top")
-        self.pin_button.setFixedSize(46, 24)
-        self.pin_button.setStyleSheet("padding: 0px; font-size: 8pt;")
-        self.pin_button.clicked.connect(self._toggle_topmost)
-        open_button = QPushButton("\u2197")
-        open_button.setProperty("role", "ghost")
-        open_button.setToolTip("Open main window")
-        open_button.setFixedSize(30, 24)
-        open_button.setStyleSheet("padding: 0px; font-size: 13pt;")
-        open_button.clicked.connect(self.open_main.emit)
-        hide_button = QPushButton("\u00d7")
-        hide_button.setProperty("role", "ghost")
-        hide_button.setToolTip("Hide compact window")
-        hide_button.setFixedSize(30, 24)
-        hide_button.setStyleSheet("padding: 0px; font-size: 13pt;")
-        hide_button.clicked.connect(self.hide)
-        header.addWidget(dot)
-        header.addWidget(title)
         header.addWidget(self.round_label)
         header.addStretch(1)
+        self.pin_button = QPushButton()
+        self.pin_button.setProperty("role", "icon")
+        self.pin_button.setCheckable(True)
+        self.pin_button.setToolTip("Toggle always-on-top")
+        self.pin_button.setAccessibleName("Always on top")
+        self.pin_button.setIcon(_control_icon("pin"))
+        self.pin_button.setIconSize(QSize(16, 16))
+        self.pin_button.setFixedSize(28, 28)
+        self.pin_button.clicked.connect(self._toggle_topmost)
+        open_button = QPushButton()
+        open_button.setProperty("role", "icon")
+        open_button.setToolTip("Open main window")
+        open_button.setAccessibleName("Open main window")
+        open_button.setIcon(_control_icon("open"))
+        open_button.setIconSize(QSize(16, 16))
+        open_button.setFixedSize(28, 28)
+        open_button.clicked.connect(self.open_main.emit)
+        hide_button = QPushButton()
+        hide_button.setProperty("role", "icon")
+        hide_button.setToolTip("Hide compact window")
+        hide_button.setAccessibleName("Hide compact window")
+        hide_button.setIcon(_control_icon("minimize"))
+        hide_button.setIconSize(QSize(16, 16))
+        hide_button.setFixedSize(28, 28)
+        hide_button.clicked.connect(self.hide)
         header.addWidget(self.pin_button)
         header.addWidget(open_button)
         header.addWidget(hide_button)
         layout.addLayout(header)
 
-        # dealer
+        felt = QFrame()
+        felt.setObjectName("compactFelt")
+        felt_layout = QVBoxLayout(felt)
+        felt_layout.setContentsMargins(12, 8, 12, 9)
+        felt_layout.setSpacing(3)
+
         dealer_row = QHBoxLayout()
-        dealer_row.setSpacing(8)
         dealer_title = QLabel("DEALER")
-        dealer_title.setObjectName("sectionTitle")
+        dealer_title.setObjectName("tableRole")
         dealer_row.addWidget(dealer_title)
         dealer_row.addStretch(1)
-        self.dealer_total = QLabel("\u2014")
+        self.dealer_total = QLabel("—")
         self.dealer_total.setObjectName("cardTotal")
         dealer_row.addWidget(self.dealer_total)
-        layout.addLayout(dealer_row)
-        self.dealer_cards = CardRow(width=42, height=58)
-        layout.addWidget(self.dealer_cards)
+        felt_layout.addLayout(dealer_row)
+        self.dealer_cards = CardRow(width=52, height=73)
+        felt_layout.addWidget(self.dealer_cards)
 
-        # player
+        divider = QFrame()
+        divider.setObjectName("feltRule")
+        divider.setFixedHeight(1)
+        felt_layout.addWidget(divider)
+
         player_row = QHBoxLayout()
-        player_row.setSpacing(8)
         player_title = QLabel("PLAYER")
-        player_title.setObjectName("sectionTitle")
+        player_title.setObjectName("tableRole")
         player_row.addWidget(player_title)
         player_row.addStretch(1)
-        self.player_total = QLabel("\u2014")
+        self.player_total = QLabel("—")
         self.player_total.setObjectName("cardTotal")
         player_row.addWidget(self.player_total)
-        layout.addLayout(player_row)
-        self.player_cards = CardRow(width=42, height=58)
-        layout.addWidget(self.player_cards)
+        felt_layout.addLayout(player_row)
+        self.player_cards = CardRow(width=52, height=73)
+        felt_layout.addWidget(self.player_cards)
+        layout.addWidget(felt)
 
-        # recommendation
         rec = QFrame()
-        rec.setStyleSheet(
-            f"QFrame {{ background: {theme.SURFACE}; border: 1px solid {theme.BORDER}; "
-            "border-radius: 10px; }}"
-        )
-        rec_layout = QVBoxLayout(rec)
-        rec_layout.setContentsMargins(12, 8, 12, 10)
-        rec_layout.setSpacing(2)
-        rec_top = QHBoxLayout()
-        self.action_label = QLabel("\u2014")
-        self.action_label.setStyleSheet(
-            f"font-size: 24pt; font-weight: 900; color: {theme.TEXT_DIM}; border: none;"
-        )
-        rec_top.addWidget(self.action_label)
-        rec_top.addStretch(1)
+        rec.setObjectName("compactRec")
+        rec_layout = QHBoxLayout(rec)
+        rec_layout.setContentsMargins(12, 7, 12, 8)
+        rec_layout.setSpacing(10)
+        action_box = QVBoxLayout()
+        action_box.setSpacing(0)
+        caption = QLabel("RECOMMENDED")
+        caption.setObjectName("metricLabel")
+        self.action_label = QLabel("—")
+        self.action_label.setObjectName("compactAction")
+        action_box.addWidget(caption)
+        action_box.addWidget(self.action_label)
+        rec_layout.addLayout(action_box)
+        rec_layout.addStretch(1)
+        info = QVBoxLayout()
+        info.setSpacing(0)
         self.ev_label = QLabel("")
-        self.ev_label.setStyleSheet(
-            f"font-size: 11pt; font-weight: 800; color: {theme.TEXT}; border: none;"
-        )
-        rec_top.addWidget(self.ev_label)
-        rec_layout.addLayout(rec_top)
+        self.ev_label.setObjectName("compactEv")
+        self.ev_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.detail_label = QLabel("Add cards in the main window.")
-        self.detail_label.setStyleSheet(
-            f"color: {theme.TEXT_MUTED}; font-size: 8.5pt; border: none;"
-        )
+        self.detail_label.setObjectName("compactDetail")
+        self.detail_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.detail_label.setWordWrap(True)
-        rec_layout.addWidget(self.detail_label)
+        info.addWidget(self.ev_label)
+        info.addWidget(self.detail_label)
+        rec_layout.addLayout(info, 1)
         layout.addWidget(rec)
         layout.addStretch(1)
 
         footer = QHBoxLayout()
         footer.setSpacing(6)
-        opacity_caption = QLabel("Opacity")
-        opacity_caption.setStyleSheet(f"color: {theme.TEXT_DIM}; font-size: 8pt;")
+        opacity_caption = QLabel("OPACITY")
+        opacity_caption.setObjectName("metricLabel")
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(30, 100)
-        self.opacity_slider.setFixedWidth(110)
+        self.opacity_slider.setFixedWidth(105)
         self.opacity_slider.valueChanged.connect(self._opacity_slider_changed)
         footer.addWidget(opacity_caption)
         footer.addWidget(self.opacity_slider)
         footer.addStretch(1)
         self.size_grip = QSizeGrip(self)
-        footer.addWidget(self.size_grip, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
+        footer.addWidget(
+            self.size_grip,
+            0,
+            Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight,
+        )
         layout.addLayout(footer)
 
     # ------------------------------------------------------------------
@@ -190,7 +239,7 @@ class CompactWindow(QWidget):
                 self.show()
 
     def refresh(self, state: GameState) -> None:
-        self.round_label.setText(f"R{state.round_number}")
+        self.round_label.setText(f"R{state.round_number:02d}")
         self.dealer_cards.set_cards(
             state.dealer_cards,
             hole_card=len(state.dealer_cards) == 1,
@@ -200,47 +249,31 @@ class CompactWindow(QWidget):
             state.player_cards,
             placeholders=0 if state.player_cards else 2,
         )
-        if state.dealer_cards:
-            hv = hand_value(state.dealer_cards)
-            self.dealer_total.setText(str(hv.total))
-        else:
-            self.dealer_total.setText("\u2014")
-        if state.player_cards:
-            hv = hand_value(state.player_cards)
-            self.player_total.setText(str(hv.total))
-        else:
-            self.player_total.setText("\u2014")
+        self.dealer_total.setText(_total(state.dealer_cards, dealer=True))
+        self.player_total.setText(_total(state.player_cards))
 
         analysis = state.analysis()
         if analysis is None:
-            self.action_label.setText("\u2014")
-            self.action_label.setStyleSheet(
-                f"font-size: 24pt; font-weight: 900; color: {theme.TEXT_DIM}; border: none;"
-            )
+            self.action_label.setText("—")
+            self.action_label.setStyleSheet("")
             self.ev_label.setText("")
             self.detail_label.setText("Add cards in the main window.")
             return
         recommended = analysis.recommended
         if recommended is None:
-            self.action_label.setText("OVER")
-            self.action_label.setStyleSheet(
-                f"font-size: 24pt; font-weight: 900; color: {theme.TEXT_MUTED}; border: none;"
-            )
+            self.action_label.setText("ROUND OVER")
+            self.action_label.setStyleSheet(f"color: {theme.TEXT_MUTED};")
             self.ev_label.setText("")
             self.detail_label.setText(analysis.explanation)
             return
-        color = theme.action_color(recommended)
         self.action_label.setText(recommended)
-        self.action_label.setStyleSheet(
-            f"font-size: 24pt; font-weight: 900; color: {color}; border: none;"
-        )
+        self.action_label.setStyleSheet(f"color: {theme.action_color(recommended)};")
         self.ev_label.setText(f"{analysis.recommended_ev:+.3f} bets")
         summary = analysis.summary
-        win = summary.p_win * 100 if summary else 0.0
-        bust = summary.p_bust * 100 if summary else 0.0
         self.detail_label.setText(
-            f"Win {win:.1f}%  \u00b7  Bust {bust:.1f}%  \u00b7  "
-            f"Dealer bust {analysis.dealer_distribution.bust_probability * 100:.1f}%"
+            f"Win {summary.p_win * 100:.1f}% · Bust {summary.p_bust * 100:.1f}%"
+            if summary
+            else analysis.explanation
         )
 
     # ------------------------------------------------------------------

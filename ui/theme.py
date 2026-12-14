@@ -5,30 +5,33 @@ from __future__ import annotations
 from PySide6.QtGui import QColor, QPalette
 
 # Palette -----------------------------------------------------------------
-BG = "#0b0f14"
-BG_ALT = "#0f141b"
-SURFACE = "#151b24"
-SURFACE_2 = "#1a2230"
-SURFACE_3 = "#202a39"
-BORDER = "#26313f"
-BORDER_LIGHT = "#334052"
-TEXT = "#e7edf4"
-TEXT_MUTED = "#8d9aa8"
-TEXT_DIM = "#5f6c7a"
-ACCENT = "#2f81f7"
-ACCENT_HOVER = "#4b93ff"
-GREEN = "#3fb950"
-GREEN_DARK = "#1f6f36"
-RED = "#f85149"
-RED_DARK = "#8e2f2b"
-GOLD = "#d6a93b"
-PURPLE = "#a371f7"
-CYAN = "#39c5cf"
+BG = "#101416"
+BG_ALT = "#151a1d"
+SURFACE = "#1b2124"
+SURFACE_2 = "#232a2e"
+SURFACE_3 = "#2c3439"
+BORDER = "#333c41"
+BORDER_LIGHT = "#465259"
+TEXT = "#f1eee7"
+TEXT_MUTED = "#a5ada9"
+TEXT_DIM = "#737d7d"
+ACCENT = "#c8a562"
+ACCENT_HOVER = "#dabb7d"
+GREEN = "#82ad91"
+GREEN_DARK = "#335b43"
+RED = "#c56e68"
+RED_DARK = "#7f3a36"
+GOLD = "#c8a562"
+PURPLE = "#9c90b1"
+CYAN = "#86aaa4"
+FELT = "#143b33"
+FELT_DARK = "#0f2d27"
+FELT_LINE = "#3c6558"
 
 ACTION_COLORS = {
     "HIT": GREEN,
     "STAND": ACCENT,
-    "DOUBLE": GOLD,
+    "DOUBLE": "#c98f5a",
     "SPLIT": PURPLE,
     "SURRENDER": RED,
 }
@@ -465,6 +468,125 @@ QSplitter::handle {{
 }}
 QSizeGrip {{
     background: transparent;
+}}
+"""
+
+# The compact overlay and the table's recommendation rail use a few dedicated
+# surfaces so they read as one finished desktop application rather than a stack
+# of generic web cards.
+STYLESHEET += f"""
+QFrame#compactRoot {{
+    background: {SURFACE};
+    border: 1px solid {BORDER_LIGHT};
+    border-radius: 10px;
+}}
+QFrame#compactFelt {{
+    background: {FELT};
+    border: 1px solid {FELT_LINE};
+    border-radius: 6px;
+}}
+QFrame#compactRec {{
+    background: {SURFACE_2};
+    border: 1px solid {BORDER_LIGHT};
+    border-radius: 6px;
+}}
+QLabel#compactTitle {{
+    color: {TEXT};
+    font-size: 14pt;
+    font-weight: 700;
+    letter-spacing: 1px;
+}}
+QLabel#compactSubtitle {{
+    color: {ACCENT};
+    font-size: 7pt;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+}}
+QLabel#compactAction {{
+    color: {TEXT};
+    font-size: 24pt;
+    font-weight: 800;
+}}
+QLabel#compactEv {{
+    color: {TEXT};
+    font-size: 12pt;
+    font-weight: 700;
+}}
+QLabel#compactDetail {{
+    color: {TEXT_MUTED};
+    font-size: 8pt;
+}}
+QFrame#feltRule {{
+    background: {FELT_LINE};
+    border: none;
+}}
+QLabel#tableRole {{
+    color: #d8c9a2;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+}}
+QLabel#tableRule {{
+    color: #c7b78f;
+    font-size: 9pt;
+    letter-spacing: 1.2px;
+}}
+QFrame#recommendationPanel {{
+    background: {SURFACE};
+    border: 1px solid {BORDER_LIGHT};
+    border-radius: 8px;
+}}
+QLabel#metricValue {{
+    color: {TEXT};
+    font-size: 15pt;
+    font-weight: 700;
+}}
+QLabel#metricLabel {{
+    color: {TEXT_MUTED};
+    font-size: 7.5pt;
+    font-weight: 700;
+    letter-spacing: 1.1px;
+}}
+QPushButton[role="suit"] {{
+    background: {SURFACE_2};
+    border: 1px solid {BORDER};
+    border-radius: 5px;
+    padding: 2px;
+}}
+QPushButton[role="suit"]:hover {{
+    background: {SURFACE_3};
+    border-color: {BORDER_LIGHT};
+}}
+QPushButton[role="suit"]:checked {{
+    background: #2a332f;
+    border-color: {ACCENT};
+}}
+QPushButton[role="rank"] {{
+    background: {SURFACE_2};
+    border: 1px solid {BORDER};
+    border-radius: 5px;
+    color: {TEXT};
+    font-size: 10pt;
+    font-weight: 700;
+    padding: 2px 4px;
+}}
+QPushButton[role="rank"]:hover {{
+    background: {SURFACE_3};
+    border-color: {ACCENT};
+}}
+QPushButton[role="icon"] {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0;
+}}
+QPushButton[role="icon"]:hover {{
+    background: {SURFACE_3};
+    border-color: {BORDER_LIGHT};
+}}
+QPushButton[role="icon"]:checked {{
+    background: #2a332f;
+    border-color: {ACCENT};
 }}
 """
 

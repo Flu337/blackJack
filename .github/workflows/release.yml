@@ -66,20 +66,20 @@ jobs:
       - name: Build source archive
         shell: pwsh
         run: |
-          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
+          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
           Compress-Archive -Path $files -DestinationPath dist\BlackjackAssistant-Source.zip -Force
 
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
-          name: "Blackjack Assistant RADMIR RP v0.1.0"
+          name: "Blackjack Assistant RADMIR RP ${{ github.ref_name }}"
           body: |
             Stage 1 Windows release of Blackjack Assistant RADMIR RP.
 
             Assets:
-            - `BlackjackAssistant.exe` — portable one-file build
-            - `BlackjackAssistant-Setup.exe` — Windows installer
-            - `BlackjackAssistant-Source.zip` — complete Stage 1 source
+            - `BlackjackAssistant.exe` - portable one-file build
+            - `BlackjackAssistant-Setup.exe` - Windows installer
+            - `BlackjackAssistant-Source.zip` - complete Stage 1 source
 
             Stage 1 uses manual card entry only. Screen capture, OCR and automatic
             card recognition are not included.

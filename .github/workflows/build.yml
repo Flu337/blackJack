@@ -70,7 +70,7 @@ jobs:
       - name: Build source archive
         shell: pwsh
         run: |
-          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
+          $files = @('main.py','engine','ui','database','config','assets','tests','installer','.github','tools','docs','README.md','PROJECT_STATUS.md','requirements.txt','build.bat','build_installer.bat','.gitignore')
           Compress-Archive -Path $files -DestinationPath dist\BlackjackAssistant-Source.zip -Force
 
       - name: Upload Windows artifacts

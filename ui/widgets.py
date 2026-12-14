@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from engine.cards import Card
 
 from . import theme
+from .card_assets import svg_renderer
 
 
 def clear_layout(layout) -> None:
@@ -42,7 +43,7 @@ def clear_layout(layout) -> None:
 
 
 class CardView(QWidget):
-    """A painted playing card, face-down card or dashed empty slot."""
+    """A locally rendered playing card, card back or quiet empty slot."""
 
     def __init__(
         self,
@@ -58,8 +59,24 @@ class CardView(QWidget):
         self._card = card
         self._face_down = face_down
         self._placeholder = placeholder
+        self._renderer = None
         self.setFixedSize(width, height)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._sync_renderer()
+
+    def _sync_renderer(self) -> None:
+        if self._placeholder:
+            self._renderer = None
+        elif self._card is not None and not self._face_down:
+            self._renderer = svg_renderer(self._card.rank, self._card.suit, False)
+        else:
+            self._renderer = svg_renderer("A", None, True)
+
+    def set_card_size(self, width: int, height: int) -> None:
+        self.setFixedSize(width, height)
+        self.updateGeometry()
+        self.update()
 
     def set_card(
         self,
@@ -71,107 +88,39 @@ class CardView(QWidget):
         self._card = card
         self._face_down = face_down
         self._placeholder = placeholder
+        self._sync_renderer()
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(3, 2, -3, -4)
-        radius = 9.0
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        rect = QRectF(self.rect()).adjusted(2.5, 1.6, -2.5, -3.6)
+        radius = max(4.0, rect.width() * 0.062)
 
-        # soft shadow
-        shadow = rect.translated(0, 2)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 90))
-        painter.drawRoundedRect(shadow, radius, radius)
+        painter.setBrush(QColor(0, 0, 0, 80))
+        painter.drawRoundedRect(rect.translated(0.7, 2.0), radius, radius)
 
         if self._placeholder:
-            pen = QPen(QColor(theme.BORDER_LIGHT), 1.4, Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            painter.setBrush(QColor(theme.SURFACE))
+            painter.setBrush(QColor(0, 0, 0, 24))
+            painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0, Qt.PenStyle.DashLine))
             painter.drawRoundedRect(rect, radius, radius)
-            painter.setPen(QColor(theme.TEXT_DIM))
-            painter.setFont(QFont(theme.FONT_FAMILY, 18, QFont.Weight.DemiBold))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "+")
             painter.end()
             return
 
-        if self._face_down or self._card is None:
-            gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-            gradient.setColorAt(0.0, QColor("#223a58"))
-            gradient.setColorAt(1.0, QColor("#101a29"))
-            painter.setBrush(QBrush(gradient))
-            painter.setPen(QPen(QColor("#3a557a"), 1.2))
+        if self._renderer is None or not self._renderer.isValid():
+            painter.setBrush(QColor("#f8f4ea"))
+            painter.setPen(QPen(QColor("#c9bfae"), 1.0))
             painter.drawRoundedRect(rect, radius, radius)
-
-            painter.setPen(QPen(QColor(255, 255, 255, 22), 1.0))
-            step = 9
-            x = rect.left() - rect.height()
-            while x < rect.right():
-                painter.drawLine(
-                    QPointF(x, rect.bottom()),
-                    QPointF(x + rect.height(), rect.top()),
-                )
-                x += step
-            painter.setPen(QColor(theme.GOLD))
-            painter.setFont(QFont(theme.FONT_FAMILY, 20, QFont.Weight.Black))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "?")
+            painter.setPen(QColor("#8e2f2b"))
+            painter.setFont(QFont(theme.FONT_FAMILY, max(7, int(rect.height() * 0.075))))
+            label = "?" if self._face_down or self._card is None else self._card.rank
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
             painter.end()
             return
 
-        # face-up card
-        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        gradient.setColorAt(0.0, QColor("#fbf8f1"))
-        gradient.setColorAt(1.0, QColor("#efe8da"))
-        painter.setBrush(QBrush(gradient))
-        painter.setPen(QPen(QColor("#d6cdbb"), 1.0))
-        painter.drawRoundedRect(rect, radius, radius)
-
-        suit = self._card.suit or "\u2660"
-        is_red = suit in ("\u2665", "\u2666")
-        ink = QColor("#c0392b") if is_red else QColor("#1b2028")
-        painter.setPen(ink)
-
-        rank = self._card.rank
-        corner_font = QFont(theme.FONT_FAMILY, 10 if len(rank) < 2 else 8, QFont.Weight.Bold)
-        painter.setFont(corner_font)
-        corner_h = 16
-        painter.drawText(
-            QRectF(rect.left() + 6, rect.top() + 4, rect.width() / 2, corner_h),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            rank,
-        )
-        painter.setFont(QFont(theme.FONT_FAMILY, 9))
-        painter.drawText(
-            QRectF(rect.left() + 6, rect.top() + 18, 16, 14),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            suit,
-        )
-
-        # mirrored bottom-right corner
-        painter.save()
-        painter.translate(rect.center())
-        painter.rotate(180)
-        painter.translate(-rect.center())
-        painter.setFont(corner_font)
-        painter.drawText(
-            QRectF(rect.right() - 6 - rect.width() / 2, rect.bottom() - 4 - corner_h,
-                   rect.width() / 2, corner_h),
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-            rank,
-        )
-        painter.setFont(QFont(theme.FONT_FAMILY, 9))
-        painter.drawText(
-            QRectF(rect.right() - 22, rect.bottom() - 32, 16, 14),
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-            suit,
-        )
-        painter.restore()
-
-        # central suit watermark
-        painter.setPen(QColor(ink.red(), ink.green(), ink.blue(), 40))
-        painter.setFont(QFont("Segoe UI Symbol", 26))
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, suit)
+        self._renderer.render(painter, rect)
         painter.end()
 
 
@@ -188,9 +137,9 @@ class CardRow(QWidget):
         self.card_height = height
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(8)
+        self._layout.setSpacing(max(4, round(width * 0.085)))
         self._layout.addStretch(1)
-        self.setMinimumHeight(height + 4)
+        self.setMinimumHeight(height + 5)
 
     def set_cards(
         self,
@@ -198,16 +147,25 @@ class CardRow(QWidget):
         *,
         hole_card: bool = False,
         placeholders: int = 0,
+        hidden_indices: Iterable[int] = (),
     ) -> None:
         cards = list(cards)
+        hidden = set(hidden_indices)
         while self._layout.count():
             item = self._layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
-        for card in cards:
+        self._layout.addStretch(1)
+        for index, card in enumerate(cards):
             self._layout.addWidget(
-                CardView(card, width=self.card_width, height=self.card_height)
+                CardView(
+                    card,
+                    width=self.card_width,
+                    height=self.card_height,
+                    face_down=index in hidden,
+                )
             )
         if hole_card:
             self._layout.addWidget(
@@ -295,6 +253,7 @@ class ProbabilityBar(QWidget):
         layout.addWidget(self.label)
         layout.addWidget(self.bar, 1)
         layout.addWidget(self.value_label)
+        self.set_color(color)
         self.set_value(0.0)
 
     def set_color(self, color: str) -> None:

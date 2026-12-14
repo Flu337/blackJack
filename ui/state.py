@@ -65,8 +65,8 @@ class GameState(QObject):
         self.target = target
         self.changed.emit()
 
-    def add_card(self, rank: str) -> Card:
-        card = Card(rank, random.choice(SUITS))
+    def add_card(self, rank: str, suit: str | None = None) -> Card:
+        card = Card(rank, suit or random.choice(SUITS))
         if self.target == "dealer":
             self.dealer_cards.append(card)
         else:
