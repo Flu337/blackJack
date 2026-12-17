@@ -643,6 +643,35 @@ QLabel#handBadge[tone="warn"] {{
     background: rgba(200, 165, 98, 0.10);
     border-color: rgba(200, 165, 98, 0.50);
 }}
+QFrame#doublePanel {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+}}
+QFrame#doublePanel[tone="good"] {{
+    background: rgba(130, 173, 145, 0.08);
+    border: 1px solid rgba(130, 173, 145, 0.65);
+}}
+QFrame#doublePanel[tone="warn"] {{
+    background: rgba(200, 165, 98, 0.07);
+    border: 1px solid rgba(200, 165, 98, 0.55);
+}}
+QFrame#doublePanel[tone="bad"] {{
+    background: rgba(197, 110, 104, 0.08);
+    border: 1px solid rgba(197, 110, 104, 0.55);
+}}
+QLabel#doubleIndicator {{
+    color: {TEXT};
+    font-size: 9pt;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+}}
+QLabel#doubleStrength {{
+    color: {GREEN};
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+}}
 """
 
 

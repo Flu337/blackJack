@@ -274,11 +274,16 @@ class CompactWindow(LocalizedMixin, QWidget):
                 self.action_label.setText(t("compact.complete"))
                 self.action_label.setStyleSheet(f"color: {theme.TEXT_MUTED};")
                 self.ev_label.setText("")
-                self.detail_label.setText(
-                    t("compact.round_complete")
-                    if state.all_hands_complete
-                    else t("table.hand_complete_hint")
-                )
+                if active.is_double_complete:
+                    self.detail_label.setText(
+                        t("table.double_complete_explanation")
+                    )
+                else:
+                    self.detail_label.setText(
+                        t("compact.round_complete")
+                        if state.all_hands_complete
+                        else t("table.hand_complete_hint")
+                    )
                 return
             self.action_label.setText("—")
             self.action_label.setStyleSheet("")

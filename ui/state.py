@@ -24,6 +24,13 @@ from database.db import HandRecord, RoundRecord
 HAND_READY = "ready"
 HAND_WAITING = "waiting"
 HAND_COMPLETE = "complete"
+# Explicit Hustle Online DOUBLE states.  A confirmed double is neither a
+# generic waiting hand nor a generic completed hand: it is waiting for exactly
+# one card and then becomes permanently locked.
+DOUBLE_PENDING_CARD = "DOUBLE_PENDING_CARD"
+DOUBLE_COMPLETE = "DOUBLE_COMPLETE"
+HAND_DOUBLE_PENDING_CARD = DOUBLE_PENDING_CARD
+HAND_DOUBLE_COMPLETE = DOUBLE_COMPLETE
 
 
 @dataclass
@@ -45,15 +52,23 @@ class PlayerHand:
 
     @property
     def is_complete(self) -> bool:
-        return self.status == HAND_COMPLETE
+        return self.status in (HAND_COMPLETE, DOUBLE_COMPLETE)
 
     @property
     def is_waiting(self) -> bool:
-        return self.status == HAND_WAITING
+        return self.status in (HAND_WAITING, DOUBLE_PENDING_CARD)
 
     @property
     def is_ready(self) -> bool:
         return self.status == HAND_READY
+
+    @property
+    def is_double_pending(self) -> bool:
+        return self.status == DOUBLE_PENDING_CARD
+
+    @property
+    def is_double_complete(self) -> bool:
+        return self.status == DOUBLE_COMPLETE
 
     @property
     def total(self) -> int:
@@ -428,27 +443,28 @@ class GameState(QObject):
         self.invalidate()
         return True
 
-    def _double_active(self, analysis: Analysis) -> None:
+    def _double_active(self, analysis: Analysis) -> bool:
         hand = self.active_hand
-        if hand is None:
-            return
+        if hand is None or hand.doubled or hand.is_complete:
+            return False
         base = self.round_base_bet if self.round_base_bet is not None else float(self.settings.bet)
         hand.base_bet = base
         hand.stake = base * 2.0
         hand.doubled = True
         hand.actions.append("DOUBLE")
         hand.pending_action = "DOUBLE"
-        hand.status = HAND_WAITING
+        hand.status = DOUBLE_PENDING_CARD
         hand.last_analysis = analysis
         self.selected_action = "DOUBLE"
         self.invalidate()
+        return True
 
     def _finish_waiting_hand(self, hand: PlayerHand) -> None:
         hand_index = self.hands.index(hand)
         action = hand.pending_action
         hand.pending_action = None
         if action == "DOUBLE":
-            hand.status = HAND_COMPLETE
+            hand.status = DOUBLE_COMPLETE
             self.selected_action = "DOUBLE"
             self._advance_after_completion(hand_index)
             return
@@ -498,7 +514,9 @@ class GameState(QObject):
                     self._reset_tracked_state()
                     return False
             else:  # DOUBLE
-                self._double_active(analysis)
+                if not self._double_active(analysis):
+                    self._reset_tracked_state()
+                    return False
             self.changed.emit()
             return True
 
@@ -523,7 +541,8 @@ class GameState(QObject):
             index = self.hands.index(hand)
             self._advance_after_completion(index)
         elif action == "DOUBLE":
-            self._double_active(analysis)
+            if not self._double_active(analysis):
+                return False
         elif action == "SPLIT":
             if not self._split_active():
                 return False
@@ -712,8 +731,12 @@ class GameState(QObject):
 
 
 __all__ = [
+    "DOUBLE_COMPLETE",
+    "DOUBLE_PENDING_CARD",
     "GameState",
     "HAND_COMPLETE",
+    "HAND_DOUBLE_COMPLETE",
+    "HAND_DOUBLE_PENDING_CARD",
     "HAND_READY",
     "HAND_WAITING",
     "PlayerHand",

@@ -6,7 +6,14 @@ import pytest
 
 from config.settings import AppSettings
 from engine.rules import Rules
-from ui.state import GameState, HAND_COMPLETE, HAND_READY, HAND_WAITING
+from ui.state import (
+    DOUBLE_COMPLETE,
+    DOUBLE_PENDING_CARD,
+    GameState,
+    HAND_COMPLETE,
+    HAND_READY,
+    HAND_WAITING,
+)
 
 
 def make_state(**rule_overrides) -> GameState:
@@ -28,17 +35,24 @@ def test_double_locks_after_exactly_one_card_and_doubles_stake():
     assert state.tracked_play
     assert hand is not None
     assert hand.doubled
-    assert hand.status == HAND_WAITING
+    assert hand.status == DOUBLE_PENDING_CARD
+    assert hand.is_double_pending
     assert hand.stake == 20.0
     assert state.total_stake == 20.0
     assert hand.actions[-1] == "DOUBLE"
     assert state.analysis() is None
+    assert not state.apply_action("HIT")
+    assert not state.apply_action("STAND")
+    assert not state.apply_action("DOUBLE")
+    assert not state.apply_action("SPLIT")
+    assert state.hand_settlement() is None
 
     card = state.add_card_to("player", "10")
     assert card is not None
     assert state.all_hands_complete
     assert [c.rank for c in hand.cards] == ["5", "6", "10"]
-    assert hand.status == HAND_COMPLETE
+    assert hand.status == DOUBLE_COMPLETE
+    assert hand.is_double_complete
     assert hand.stake == 20.0
     assert state.analysis() is None
     assert not state.apply_action("HIT")
@@ -73,6 +87,7 @@ def test_split_das_double_applies_to_one_hand_only():
     assert first.total == 19
     assert state.apply_action("DOUBLE")
     assert first.doubled
+    assert first.status == DOUBLE_PENDING_CARD
     assert first.stake == 20.0
     assert state.total_stake == 30.0
     assert state.hands[1].stake == 10.0
@@ -80,7 +95,7 @@ def test_split_das_double_applies_to_one_hand_only():
     # The double card completes and locks only the active hand.
     assert state.add_card_to("player", "10") is not None
     assert [c.rank for c in first.cards] == ["8", "A", "10"]
-    assert first.status == HAND_COMPLETE
+    assert first.status == DOUBLE_COMPLETE
     assert first.total == 19
     assert state.hands[1].status == HAND_WAITING
     assert state.active_hand is state.hands[1]
@@ -90,6 +105,19 @@ def test_split_das_double_applies_to_one_hand_only():
     assert state.add_card_to("player", "5") is None
     assert not state.apply_action("HIT")
     assert len(first.cards) == 3
+
+
+def test_double_is_unavailable_when_rules_disable_it():
+    state = make_state(double_allowed=False)
+    state.add_card_to("player", "5")
+    state.add_card_to("player", "6")
+    add_dealer_upcard(state, "6")
+    analysis = state.analysis()
+    assert analysis is not None
+    assert not analysis.actions["DOUBLE"].available
+    assert not state.apply_action("DOUBLE")
+    assert not state.tracked_play
+    assert state.active_hand.stake == 10.0
 
 
 def test_double_after_split_respects_das_rule():

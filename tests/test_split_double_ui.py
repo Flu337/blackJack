@@ -15,6 +15,7 @@ from database.db import Database
 from i18n import set_language, t
 from ui.dialogs import EndRoundDialog
 from ui.main_window import MainWindow
+from ui.state import DOUBLE_COMPLETE, DOUBLE_PENDING_CARD
 
 
 @pytest.fixture(scope="module")
@@ -231,6 +232,130 @@ def test_end_round_button_blocks_unfinished_split_hands(window, qapp, monkeypatc
     win.table._end_round()
     assert calls
     assert win.state.tracked_play
+
+
+def test_double_opportunity_panel_and_confirm_button(window, qapp, monkeypatch):
+    win, _db = window
+    win.state.add_card_to("player", "5")
+    win.state.add_card_to("player", "6")
+    _dealer_upcard(win, "6")
+    qapp.processEvents()
+    table = win.table
+    state = win.state
+    analysis = state.analysis()
+    assert analysis is not None
+    assert analysis.recommended == "DOUBLE"
+    double = analysis.actions["DOUBLE"]
+    summary = double.summary
+    assert summary is not None
+
+    assert table.action_label.text() == "DOUBLE"
+    assert table.double_panel.isVisible()
+    assert table.double_indicator.text() == t("table.double_recommended")
+    assert table.double_strength.isVisible()
+    assert table.double_strength.text() == t("table.double_strong")
+    assert table.confirm_double_button.isEnabled()
+    assert table.confirm_double_button.text() == t("table.confirm_double")
+    assert table.double_stats.text() == t(
+        "table.double_stats",
+        win=f"{summary.p_win * 100:.1f}",
+        loss=f"{summary.p_loss * 100:.1f}",
+        push=f"{summary.p_push * 100:.1f}",
+        bust=f"{summary.p_bust * 100:.1f}",
+    )
+    expected_amount = double.ev * win.settings.bet
+    amount_text = (
+        f"{'+' if expected_amount >= 0 else '-'}${abs(expected_amount):.2f}"
+    )
+    assert table.double_stake.text() == t(
+        "table.double_stake_expected",
+        stake=f"${win.settings.bet * 2:.2f}",
+        amount=amount_text,
+    )
+
+    calls = []
+
+    def question(*args, **kwargs):
+        calls.append(args)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(question))
+    table.confirm_double_button.click()
+    qapp.processEvents()
+    assert calls == []  # the explicit button confirms directly
+    assert state.tracked_play
+    hand = state.active_hand
+    assert hand is not None
+    assert hand.status == DOUBLE_PENDING_CARD
+    assert hand.stake == 20.0
+    assert table.double_indicator.text() == t("table.double_pending")
+    assert not table.confirm_double_button.isEnabled()
+    assert table.action_label.text() == "—"
+    assert not table.action_buttons["HIT"].isEnabled()
+    assert state.analysis() is None
+
+    table._add_card("10")
+    qapp.processEvents()
+    assert hand.status == DOUBLE_COMPLETE
+    assert table.double_indicator.text() == t("table.double_complete")
+    assert not table.confirm_double_button.isEnabled()
+    assert table.action_label.text() == "—"
+    assert all(not button.isEnabled() for button in table.action_buttons.values())
+    assert state.analysis() is None
+
+
+def test_double_available_but_not_optimal_indicator(window, qapp):
+    win, _db = window
+    win.state.add_card_to("player", "10")
+    win.state.add_card_to("player", "6")
+    _dealer_upcard(win, "6")
+    qapp.processEvents()
+    table = win.table
+    assert table.action_label.text() == "STAND"
+    assert table.double_panel.isVisible()
+    assert table.double_indicator.text() == t(
+        "table.double_available_not_optimal"
+    )
+    assert not table.double_strength.isVisible()
+    assert "61.5%" in table.double_stats.text()
+    assert table.confirm_double_button.isEnabled()
+
+
+def test_double_indicator_and_confirm_labels_in_english(window, qapp):
+    win, _db = window
+    set_language("en")
+    qapp.processEvents()
+    win.state.add_card_to("player", "5")
+    win.state.add_card_to("player", "6")
+    _dealer_upcard(win, "6")
+    qapp.processEvents()
+    table = win.table
+    assert table.double_indicator.text() == "DOUBLE RECOMMENDED"
+    assert table.double_strength.text() == "STRONG DOUBLE OPPORTUNITY"
+    assert table.confirm_double_button.text() == "CONFIRM DOUBLE"
+
+    table.confirm_double_button.click()
+    qapp.processEvents()
+    assert table.double_indicator.text() == "DOUBLE PENDING CARD"
+    assert table.confirm_double_button.text() == "CONFIRM DOUBLE"
+    table._add_card("10")
+    qapp.processEvents()
+    assert table.double_indicator.text() == "DOUBLE COMPLETE"
+
+
+def test_double_unavailable_indicator_when_rules_disable_double(window, qapp):
+    win, _db = window
+    win.settings.rules.double_allowed = False
+    win.state.invalidate()
+    win.state.add_card_to("player", "5")
+    win.state.add_card_to("player", "6")
+    _dealer_upcard(win, "6")
+    qapp.processEvents()
+    table = win.table
+    assert not table.action_buttons["DOUBLE"].isEnabled()
+    assert table.double_panel.isVisible()
+    assert table.double_indicator.text() == t("table.double_unavailable")
+    assert not table.confirm_double_button.isEnabled()
 
 
 def test_untracked_end_round_dialog_keeps_manual_legacy_flow(window, qapp):
