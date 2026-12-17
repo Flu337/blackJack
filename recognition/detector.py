@@ -75,6 +75,28 @@ def _require_cv2():
     return cv2
 
 
+def _read_gray_image(path: Path) -> np.ndarray | None:
+    """Read a grayscale image through Python I/O rather than cv2.imread.
+
+    OpenCV's Windows file path handling cannot reliably open files below a
+    non-ASCII directory.  Reading the bytes with pathlib and decoding the
+    in-memory buffer keeps the recognizer working from Cyrillic and other
+    Unicode installation or workspace paths.
+    """
+    cv2 = _require_cv2()
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        return None
+    if not payload:
+        return None
+    buffer = np.frombuffer(payload, dtype=np.uint8)
+    try:
+        return cv2.imdecode(buffer, cv2.IMREAD_GRAYSCALE)
+    except cv2.error:  # pragma: no cover - damaged image data
+        return None
+
+
 def _fit_glyph(glyph: np.ndarray) -> np.ndarray:
     cv2 = _require_cv2()
     target_w, target_h = GLYPH_SIZE
@@ -144,7 +166,7 @@ def rank_templates() -> dict[str, list[np.ndarray]]:
                     variants.append(_fit_glyph(crop))
         # A tiny reference captured from the shipped deck keeps the recognizer
         # consistent with the traditional serif faces the application draws.
-        reference = cv2.imread(str(_rank_asset_dir() / f"{rank}.png"), cv2.IMREAD_GRAYSCALE)
+        reference = _read_gray_image(_rank_asset_dir() / f"{rank}.png")
         if reference is not None:
             variants.append(_fit_glyph(reference))
         templates[rank] = variants
@@ -390,7 +412,7 @@ def suit_templates() -> dict[str, list[np.ndarray]]:
         path = _suit_asset_dir() / f"{suit}.png"
         if not path.exists():
             continue
-        image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        image = _read_gray_image(path)
         if image is None:
             continue
         _, binary = cv2.threshold(image, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
