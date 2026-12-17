@@ -1,134 +1,121 @@
-# Test Report — Blackjack Assistant RADMIR RP 1.0.0
+# Test Report — Blackjack Assistant RADMIR RP 1.0.1
 
-Date: 2026-12-14  
-Host: Windows 11 x64 (build 26300)  
-Python: 3.12.10 · PySide6 6.12.1 · NumPy 2.5.4 · OpenCV 4.13.0 ·
-MSS 10.2.0 · PyInstaller 6.22.3 · pytest 9.2.0
+- Date: 2026-12-18
+- Local host: Windows x64
+- Python: 3.12 · PySide6 6.12.1 · NumPy 2.5.4 · OpenCV 4.13.0 ·
+  MSS 10.2.0 · pytest 9.2.0
+- Windows CI: GitHub Actions `windows-latest`, Python 3.12, PyInstaller 6.22.3,
+  Inno Setup 6
 
 ## 1. Result
 
 ```text
 .venv\Scripts\python.exe -m pytest -q
-233 passed in 26.09s
+283 passed
 ```
 
-No test was skipped and no failure was ignored. The suite was also executed by
-`build.bat` immediately before the final executables were produced.
+No test was skipped and no failure was ignored. The same suite runs in the
+Windows GitHub Actions workflow before the release artifacts are built.
 
-## 2. Mathematical validation
+## 2. SPLIT and DOUBLE validation
 
-`tests/test_math_validation.py` (23 independent checks) validates the engine
-against deterministic examples and published blackjack expectations:
+The v1.0.1 tests cover:
+
+- SPLIT EV with a round-wide `max_splits` limit and an optional re-split
+  decision;
+- split-hand natural/surrender restrictions, split-ace locking and DAS;
+- independent split cards, totals, stakes, recommendations and active-hand
+  selection;
+- DOUBLE recommendation only when its EV exceeds every other available action;
+- situations where HIT or STAND is better than DOUBLE and weak/strong dealer
+  upcard differences;
+- exactly one additional card after DOUBLE and automatic locking in
+  `DOUBLE_COMPLETE`;
+- one-card DOUBLE bust probabilities and doubled-stake monetary results;
+- each hand can be doubled at most once;
+- DOUBLE after split permitted only with DAS;
+- DOUBLE disabled by table rules;
+- full per-action probability summaries, including win/loss/push/bust.
+
+## 3. Mathematical validation
+
+`tests/test_math_validation.py` and the new DOUBLE/SPLIT regression files
+validate the engine against deterministic examples and published blackjack
+expectations:
 
 - hard, soft and multi-ace totals; natural blackjack versus an ordinary 21;
-- dealer distributions for S17 upcards 6, 10 and Ace;
-- S17 versus H17 behaviour and blackjack probabilities for ten-value/Ace upcards;
-- custom independent-generation profiles (including rank-restricted models);
-- stand EV, double EV derived independently, and surrender at −0.5;
-- reference decisions: 20 vs 6 STAND, 11 vs 6 DOUBLE, 16 vs 10 SURRENDER,
-  8-8 vs 10 SPLIT, soft 18 vs 9 HIT, soft 19 vs 6 STAND, natural STAND;
-- win/loss/push validity and totals;
-- dealer natural and player bust settlement;
-- separation of the dealer upcard from hole/final cards in the shared UI state;
-- settlement using the complete dealer hand.
+- dealer distributions for S17/H17 and upcards 6, 10 and Ace;
+- custom independent-generation profiles and rank-restricted card models;
+- standalone hit/stand/double/split/surrender EV;
+- reference decisions for HIT, STAND, DOUBLE, SPLIT and SURRENDER;
+- win/loss/push totals and dealer-natural settlement;
+- separation of the dealer upcard from hole/final cards in state and Monte Carlo;
+- one-card DOUBLE outcome distributions and corrected bust probability.
 
-The core recommendation path passes only `dealer_cards[:1]` to the analysis
-engine. Monte Carlo uses the same upcard-only input. The complete dealer hand is
-used only for settlement and history. Tests explicitly prove that adding a hole
-card does not change the recommendation.
-
-The configured “independent generation” model is the application's own
-normalized rank-weight model. RADMIR's server-side random generator has not been
+The configured "independent generation" model is still the application's own
+normalized rank-weight model. RADMIR's server-side generator has not been
 inspected or verified.
 
-## 3. Sessions and database
+## 4. Sessions, database and migration
 
-`tests/test_stage3_sessions.py` and `tests/test_database.py` cover:
+- New Round, Undo, End Round, Reset Rounds and Clear History remain covered.
+- Reset Rounds is independent of saved SQLite history.
+- Settings, probability profiles and saved rounds survive restart.
+- Additive schema v2 preserves all legacy round columns and rows.
+- A v1 database creates a local `blackjack.db.pre-v2-*.bak` backup before
+  migration.
+- Legacy history rows remain intact and receive empty `hands_json` values;
+  split/double rounds persist ordered per-hand snapshots.
+- The Windows CI workflow seeds an isolated v1.0.0-style fixture with custom
+  settings, two probability profiles and SQLite history, records its physical
+  database hash and logical historical content, upgrades from v1.0.0 to v1.0.1,
+  verifies the migration and confirms settings and history are preserved.
 
-- New Round, Undo, End Round and restart recovery;
-- Reset Rounds clears the hand and sets the session counter to zero;
-- Reset Rounds leaves SQLite history untouched;
-- Clear History is a separate, explicitly confirmed action;
-- probability profiles, settings and database survive restart;
-- no automatic history write from recognition or Test Recognition.
+## 5. Recognition, Unicode and UI
 
-## 4. Recognition tests
+- All 52 bundled card identities are recognized.
+- A dedicated regression test copies the assets into a directory containing
+  Cyrillic characters and verifies all 52 identities from that path.
+- Rank/suit detection at several card sizes, scene scales and overlap levels.
+- Duplicate prevention, confidence review, manual correction and repeated
+  captures.
+- Offline PNG/JPG/JPEG import, saved regions and explicit transfer.
+- No history write from recognition or Test Recognition.
+- All six pages, compact mode, menus, dialogs and status text are covered by UI
+  regression tests.
+- Russian and English catalogs maintain key parity; Russian remains the default.
 
-`tests/test_recognition.py` and `tests/test_offline_test_ui.py` cover:
+## 6. Windows packaging and installer verification
 
-- all 52 card identities from the bundled SVG artwork;
-- rank and best-effort suit detection at several card sizes and scene scales;
-- synthetic three-card rows with partial overlap;
-- player and dealer regions, independent captures and repeated captures;
-- duplicate prevention through slot tracking and generation changes;
-- low-confidence/uncertain results and explicit confirmation;
-- manual rank and suit correction, removal of false detections;
-- PNG, JPG and JPEG import;
-- saved relative region configurations;
-- final engine summary and explicit transfer to the table;
-- no database/history write during the test workflow;
-- clear TEST MODE versus LIVE SCREEN CAPTURE labelling.
+The Windows CI workflow:
 
-This is offline/synthetic validation. **Live RADMIR RP compatibility remains
-UNVERIFIED** because the game was unavailable. The tests do not claim to
-reproduce RADMIR's card skins, animations or capture behaviour.
+- runs the complete pytest suite and source `--selftest`;
+- builds one-file and one-folder PyInstaller bundles;
+- verifies packaged EXEs with `--selftest`;
+- compiles the bilingual Inno Setup installer;
+- creates the portable ZIP, source ZIP and checksum manifest;
+- verifies version metadata (`1.0.1`) and SHA-256/size integrity;
+- extracts and runs the portable ZIP application;
+- silently installs the real installer, runs the installed application
+  self-test, uninstalls it and verifies user-data preservation.
 
-## 5. Localization and UI
+The v1.0.1 installed application self-test includes SPLIT and DOUBLE checks, so
+the upgraded application verifies both new features as part of the in-place
+upgrade test.
 
-- Russian and English catalogs each contain 480 keys with parity.
-- Russian is the default language; live switching and persistence are tested.
-- Cyrillic and Latin text render in the application and in installer tests.
-- Qt standard dialogs are translated.
-- All six pages, compact mode, menus, dialogs, status text and recognition
-  workflows are covered by UI regression tests.
-- All 52 card faces and the card back are bundled and rendered from SVG assets.
+## 7. Remaining limitations
 
-## 6. Installer and packaging verification
-
-Final artifacts were built locally and checked:
-
-| Check | Result |
-| --- | --- |
-| Portable one-file `--selftest` | exit 0 |
-| One-folder `--selftest` | exit 0 |
-| Extracted Windows-x64 ZIP `--selftest` | exit 0 |
-| Russian silent install, launch, selftest | exit 0 |
-| English silent install, launch, selftest | exit 0 |
-| Russian/English uninstall | exit 0; install folder removed |
-| Data marker in `%LOCALAPPDATA%\BlackjackAssistant` after uninstall | preserved |
-| Upgrade from v0.2.0 | exit 0 |
-| SQLite database SHA-256 before/after upgrade | unchanged |
-| User data after upgrade and uninstall | preserved |
-
-Windows 10 was not available as a separate test host. The installer targets
-Windows 10/11 x64 and uses standard Inno Setup and PyInstaller tooling.
-
-## 7. Final local artifact hashes
-
-```text
-BlackjackAssistant.exe
-  98,086,648 bytes
-  b306f0666c75423b679a8efbe13d89a14eb5eecdbd605cd4bbb1e3958997efbb
-
-BlackjackAssistant-Setup.exe
-  68,246,403 bytes
-  5da8195376a19395c7f28642580b70cca722c2a745eff1d5d84e0345c649f47d
-
-BlackjackAssistant-Windows-x64.zip
-  97,972,258 bytes
-  d699d427e682fefe4e4aa4a4e7ea893d01dc7b9a2bb2c0ea244171337bf7edbe
-```
-
-The source archive hash is recorded in `dist/RELEASE_CHECKSUMS.txt` and on the
-GitHub release, because this report is itself inside that archive.
-
-## 8. Remaining limitations
-
-- Live RADMIR RP compatibility is unverified.
-- Recognition is heuristic and depends on card art, contrast, scale and overlap.
-- Suit recognition is best-effort; rank is the primary signal.
-- Interactive split hands are not implemented; SPLIT EV is modelled and one
-  player hand is evaluated at a time. Monte Carlo does not re-split.
-- The application's independent-generation profiles do not verify or reproduce
-  the game's server-side generator.
-- Executables are not code-signed, so Windows SmartScreen may warn.
+- Live RADMIR RP compatibility remains unverified.
+- Recognition is heuristic and depends on card artwork, scale, contrast and
+  overlap; suit recognition is best-effort.
+- Monte Carlo is disabled while a split/double round is tracked and does not
+  model re-splitting.
+- The aggregate initial SPLIT probability summary still uses a two-hand,
+  no-re-split approximation; per-hand split analysis uses the configured split
+  context.
+- Re-split EV uses the remaining round-wide budget but not joint contention with
+  other unfinished hands.
+- Windows installer testing is automated on a clean GitHub runner; the local
+  workstation's existing v1.0.0 installation is intentionally not modified by
+  the tests.
+- The executables are unsigned, so Windows SmartScreen may warn.

@@ -1,8 +1,8 @@
 """Blackjack Assistant RADMIR RP - application entry point.
 
-Stage 3 production release: manual card entry, live and offline local card
-recognition (OpenCV + MSS), exact EV engine, Monte Carlo, SQLite history and a
-Russian/English interface.
+Version 1.0.1: manual card entry, live and offline local card recognition
+(OpenCV + MSS), exact EV engine, interactive SPLIT/DOUBLE play, Monte Carlo,
+SQLite history and a Russian/English interface.
 """
 
 from __future__ import annotations
@@ -144,6 +144,38 @@ def _run_selftest(app, logger: logging.Logger) -> int:
         loaded = store.load()
         assert loaded.active_profile in loaded.profiles
         checks.append("settings")
+
+        from ui.state import DOUBLE_COMPLETE, DOUBLE_PENDING_CARD, GameState
+
+        double_state = GameState(settings)
+        double_state.add_card_to("dealer", "6")
+        double_state.add_card_to("player", "5")
+        double_state.add_card_to("player", "6")
+        assert double_state.apply_action("DOUBLE")
+        assert double_state.active_hand.status == DOUBLE_PENDING_CARD
+        assert double_state.active_hand.stake == 20.0
+        assert double_state.add_card_to("player", "10") is not None
+        assert double_state.active_hand.status == DOUBLE_COMPLETE
+        assert double_state.analysis() is None
+        assert not double_state.apply_action("HIT")
+
+        split_state = GameState(settings)
+        split_state.add_card_to("dealer", "6")
+        split_state.add_card_to("player", "8")
+        split_state.add_card_to("player", "8")
+        assert split_state.apply_action("SPLIT")
+        assert len(split_state.hands) == 2
+        assert split_state.add_card_to("player", "A") is not None
+        split_analysis = split_state.analysis()
+        assert split_analysis is not None
+        assert split_analysis.actions["DOUBLE"].available
+        assert split_state.apply_action("DOUBLE")
+        assert split_state.hands[0].status == DOUBLE_PENDING_CARD
+        assert split_state.hands[0].stake == 20.0
+        assert split_state.add_card_to("player", "10") is not None
+        assert split_state.hands[0].status == DOUBLE_COMPLETE
+        assert split_state.hands[1].is_waiting
+        checks.append("split_double")
 
         from database.db import Database, RoundRecord
 

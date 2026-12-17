@@ -32,6 +32,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
             --name BlackjackAssistant `
             --icon assets\app.ico `
+            --version-file installer\version_info.txt `
             --add-data "assets;assets" `
             --add-data "i18n;i18n" `
             --hidden-import mss `
@@ -43,6 +44,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --windowed `
             --name BlackjackAssistantOnedir `
             --icon assets\app.ico `
+            --version-file installer\version_info.txt `
             --add-data "assets;assets" `
             --add-data "i18n;i18n" `
             --hidden-import mss `
@@ -76,32 +78,59 @@ jobs:
           python tools\package_release.py
           if ($LASTEXITCODE -ne 0) { throw "Release packaging failed" }
 
+      - name: Verify release version metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $expected = "1.0.1"
+          if ($env:GITHUB_REF_NAME -ne "v$expected") { throw "Release tag $env:GITHUB_REF_NAME does not match version $expected" }
+          if ((Get-Content "dist\RELEASE_CHECKSUMS.txt" -TotalCount 1) -ne "Blackjack Assistant RADMIR RP $expected") {
+            throw "Checksum manifest version is not $expected"
+          }
+          foreach ($file in @("dist\BlackjackAssistant.exe", "dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe", "dist\BlackjackAssistant-Setup.exe")) {
+            $version = (Get-Item -LiteralPath $file).VersionInfo.ProductVersion
+            if ($version -ne $expected) { throw "$file reports version '$version', expected '$expected'" }
+          }
+
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
           name: "Blackjack Assistant RADMIR RP ${{ github.ref_name }}"
           body: |
-            First stable production release of Blackjack Assistant RADMIR RP.
+            Blackjack Assistant RADMIR RP 1.0.1 is a maintenance and feature update.
 
             Assets:
             - `BlackjackAssistant.exe` - portable one-file build
             - `BlackjackAssistant-Setup.exe` - bilingual Windows installer
             - `BlackjackAssistant-Windows-x64.zip` - portable one-folder build
             - `BlackjackAssistant-Source.zip` - complete source and documentation
+            - `RELEASE_CHECKSUMS.txt` - SHA-256 checksums and byte sizes
 
-            Stage 3 adds independent mathematical validation, strict separation of
-            the dealer upcard from the hidden/final hand, an offline Test Recognition
-            page with image import and saved regions, suit recognition and confidence
-            review, responsive UI fixes, Reset Rounds isolated from history deletion,
-            and production packaging for Windows 10/11 x64.
+            This release adds:
 
-            Live RADMIR RP compatibility is UNVERIFIED. The game was unavailable
-            during testing; recognition was validated with bundled cards, synthetic
-            layouts and offline screenshots. Manual card input remains fully
-            functional.
+            - independent interactive SPLIT hands with per-hand totals, stakes and recommendations;
+            - corrected SPLIT EV with an optional re-split decision and a true round-wide split limit;
+            - functional Hustle Online DOUBLE play with explicit pending/complete states, a one-card limit, automatic locking and doubled-stake settlement;
+            - a DOUBLE opportunity panel with win/loss/push/bust probabilities, monetary EV, and a CONFIRM DOUBLE button;
+            - additive SQLite schema v2 history for split hands, including a pre-migration backup;
+            - Unicode-safe Windows card-image loading and a Cyrillic-path regression test.
+
+            Upgrade notes: existing settings, probability profiles and history are preserved. The
+            first v1.0.1 launch creates a local database backup and applies the additive schema
+            migration. Portable and installer builds remain compatible with Windows 10/11 x64.
+
+            Validation: 283 automated tests pass, the Windows CI workflow verifies one-file,
+            one-folder, portable ZIP and installer builds, and an in-place v1.0.0-to-v1.0.1 upgrade
+            test confirms settings, profiles and history preservation.
+
+            Live RADMIR RP compatibility is UNVERIFIED. The game was unavailable during testing;
+            recognition was validated with bundled cards, synthetic layouts, a Cyrillic path and
+            the offline screenshot tester. Manual card input remains fully functional. The
+            executables are unsigned, so Windows SmartScreen may warn.
           files: |
             dist/BlackjackAssistant.exe
             dist/BlackjackAssistant-Setup.exe
             dist/BlackjackAssistant-Windows-x64.zip
             dist/BlackjackAssistant-Source.zip
+            dist/RELEASE_CHECKSUMS.txt
           fail_on_unmatched_files: true

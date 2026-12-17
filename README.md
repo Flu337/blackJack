@@ -9,9 +9,9 @@ analytics, and a complete Russian/English interface.
 > automation tool. It does not read game memory, inject code or play for the
 > user. Screen recognition processes pixels locally.
 
-**Version:** 1.0.0 · **Platform:** Windows 10/11, 64-bit
+**Version:** 1.0.1 · **Platform:** Windows 10/11, 64-bit
 
-[Download the latest release](https://github.com/Flu337/blackJack/releases/tag/v1.0.0)
+[Download the latest release](https://github.com/Flu337/blackJack/releases/tag/v1.0.1)
 
 ![Blackjack table](docs/screenshots/table.png)
 
@@ -23,6 +23,7 @@ analytics, and a complete Russian/English interface.
 | `BlackjackAssistant-Setup.exe` | Windows installer with Russian/English UI and Start-menu integration. |
 | `BlackjackAssistant-Windows-x64.zip` | Portable one-folder build (`BlackjackAssistant.exe` plus runtime files). |
 | `BlackjackAssistant-Source.zip` | Complete source, tests, build scripts and documentation. |
+| `RELEASE_CHECKSUMS.txt` | SHA-256 checksums and byte sizes for the four release files. |
 
 Windows SmartScreen may warn because the builds are not code-signed. Verify
 that the file came from this repository before running it.
@@ -35,6 +36,10 @@ that the file came from this repository before running it.
 - **Player-first recommendations:** only the dealer upcard is used while the
   player is deciding. The hole/final dealer cards are used for settlement and
   history, not to peek at the hidden card.
+- **Interactive SPLIT and DOUBLE:** split hands have independent cards, totals,
+  stakes and recommendations. DOUBLE accepts exactly one card, doubles the hand
+  stake and locks the hand; a dedicated opportunity panel shows probabilities,
+  monetary EV and a **CONFIRM DOUBLE** button.
 - **Manual card input** with rank buttons and optional suit selection.
 - **Automatic recognition** from separate player/dealer screen regions using
   MSS, OpenCV and NumPy. Rank plus best-effort suit, confidence review,
@@ -57,7 +62,10 @@ that the file came from this repository before running it.
    Suit selection is optional unless you are tracking card composition.
 3. The recommendation, expected value and win/loss/push probabilities update
    immediately.
-4. Choose **End round** to record the result in history. **Reset rounds** only
+4. When DOUBLE is recommended, use **CONFIRM DOUBLE**: exactly one card is
+   accepted and the hand then locks. Confirmed SPLIT creates separate hand
+   panels that can be selected and played independently.
+5. Choose **End round** to record the result in history. **Reset rounds** only
    clears the current session counter; **Clear history** is separate and
    confirmed.
 
@@ -88,7 +96,11 @@ live RADMIR RP captures.
   - `settings.json` — preferences, rules, profiles, regions
   - `blackjack.db` — game history and statistics
   - `logs/`, `exports/` — optional local diagnostics and CSV exports
-- Upgrades and uninstalls do not delete this folder.
+- Upgrades and uninstalls do not delete this folder. The first v1.0.1 launch
+  backs up an existing database and applies the additive split-hand schema
+  migration.
+- Recognition assets are loaded through Unicode-safe file handling, so
+  Cyrillic and other non-ASCII installation or workspace paths work.
 
 ## Build from source
 
@@ -112,7 +124,7 @@ are documented in [PROJECT_STATUS.md](PROJECT_STATUS.md) and the
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Test Report](docs/TEST_REPORT.md)
 - [Project Status](PROJECT_STATUS.md)
-- [Release Notes v1.0.0](docs/RELEASE_NOTES_v1.0.0.md)
+- [Release Notes v1.0.1](docs/RELEASE_NOTES_v1.0.1.md)
 
 ## Known limitations
 
@@ -120,19 +132,21 @@ are documented in [PROJECT_STATUS.md](PROJECT_STATUS.md) and the
 - Recognition is tuned for standard light-faced playing cards. Unusual card
   skins, heavy overlap, animation or very small cards can reduce confidence.
 - Suit recognition is best-effort; rank recognition is the primary signal.
-- The table models one player hand. Split EV is calculated, but interactive
-  multi-hand play and re-splitting in Monte Carlo are not simulated.
+- Interactive SPLIT/DOUBLE play is implemented, but Monte Carlo still does not
+  model re-splitting and is disabled while a split/double round is tracked. The
+  initial split probability summary uses a two-hand, no-re-split approximation.
 - Server-side rules and the game's random generator cannot be verified from a
   desktop application.
 - The executables are unsigned, so SmartScreen may show a warning.
 
 ## Tests
 
-The Stage 3 suite contains deterministic engine/probability tests, independent
-mathematical checks, session/database tests, localization checks, card-asset
-validation, recognition tests and Qt UI regression tests. The last local run
-passed **233 tests**. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the
-exact command, environment and scope.
+The v1.0.1 suite contains deterministic engine/probability tests, independent
+mathematical checks, split/double state and UI tests, database migration tests,
+localization checks, card-asset validation, Unicode-path recognition tests and
+Qt UI regression tests. The last local run passed **283 tests**. Windows CI
+also performs an in-place v1.0.0-to-v1.0.1 upgrade check. See
+[docs/TEST_REPORT.md](docs/TEST_REPORT.md) for details.
 
 ## License and disclaimer
 
