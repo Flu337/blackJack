@@ -36,6 +36,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
             --name BlackjackAssistant `
             --icon assets\app.ico `
+            --version-file installer\version_info.txt `
             --add-data "assets;assets" `
             --add-data "i18n;i18n" `
             --hidden-import mss `
@@ -47,6 +48,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --windowed `
             --name BlackjackAssistantOnedir `
             --icon assets\app.ico `
+            --version-file installer\version_info.txt `
             --add-data "assets;assets" `
             --add-data "i18n;i18n" `
             --hidden-import mss `
@@ -80,10 +82,189 @@ jobs:
           python tools\package_release.py
           if ($LASTEXITCODE -ne 0) { throw "Release packaging failed" }
 
+      - name: Verify release version metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $expected = "1.0.1"
+          python -c "from config.paths import APP_VERSION; assert APP_VERSION == '1.0.1', APP_VERSION"
+          if ($LASTEXITCODE -ne 0) { throw "Application version is not $expected" }
+          if ((Get-Content "dist\RELEASE_CHECKSUMS.txt" -TotalCount 1) -ne "Blackjack Assistant RADMIR RP $expected") {
+            throw "Checksum manifest version is not $expected"
+          }
+          foreach ($file in @("dist\BlackjackAssistant.exe", "dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe", "dist\BlackjackAssistant-Setup.exe")) {
+            $version = ((Get-Item -LiteralPath $file).VersionInfo.ProductVersion).Trim()
+            if ($version -ne $expected) { throw "$file reports version '$version', expected '$expected'" }
+          }
+
+      - name: Verify checksums, portable ZIP and Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $checksumLines = Get-Content "dist\RELEASE_CHECKSUMS.txt" | Where-Object { $_ -match "^[0-9a-f]{64}\s+" }
+          if ($checksumLines.Count -ne 4) { throw "Expected four checksum entries, found $($checksumLines.Count)" }
+          foreach ($line in $checksumLines) {
+            if ($line -notmatch "^([0-9a-f]{64})\s+(\S+)\s+(\d+) bytes$") { throw "Unexpected checksum line: $line" }
+            $expectedHash = $Matches[1]
+            $name = $Matches[2]
+            $expectedSize = [int64]$Matches[3]
+            $file = Join-Path "dist" $name
+            if (-not (Test-Path $file)) { throw "Missing release artifact: $name" }
+            $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLower()
+            if ($actualHash -ne $expectedHash) { throw "SHA-256 mismatch: $name" }
+            if ((Get-Item -LiteralPath $file).Length -ne $expectedSize) { throw "Size mismatch: $name" }
+          }
+
+          $portableDir = Join-Path $env:RUNNER_TEMP "blackjack-portable"
+          Expand-Archive -LiteralPath "dist\BlackjackAssistant-Windows-x64.zip" -DestinationPath $portableDir -Force
+          $portableExe = Join-Path $portableDir "BlackjackAssistant\BlackjackAssistant.exe"
+          if (-not (Test-Path $portableExe)) { throw "Portable ZIP launcher missing" }
+          $portable = Start-Process -FilePath $portableExe -ArgumentList "--selftest" -Wait -PassThru
+          if ($portable.ExitCode -ne 0) { throw "Portable ZIP self-test failed: $($portable.ExitCode)" }
+
+          $dataDir = Join-Path $env:LOCALAPPDATA "BlackjackAssistant"
+          New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+          $marker = Join-Path $dataDir "rc-preservation-marker.txt"
+          Set-Content -LiteralPath $marker -Value "preserve" -Encoding ascii
+
+          $installer = Start-Process -FilePath "dist\BlackjackAssistant-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Windows installer failed: $($installer.ExitCode)" }
+          $installDir = Join-Path $env:ProgramFiles "Blackjack Assistant"
+          $installedExe = Join-Path $installDir "BlackjackAssistant.exe"
+          if (-not (Test-Path $installedExe)) { throw "Installed application launcher missing" }
+          $installed = Start-Process -FilePath $installedExe -ArgumentList "--selftest" -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "Installed application self-test failed: $($installed.ExitCode)" }
+
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Installer uninstaller missing" }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller failed: $($uninstall.ExitCode)" }
+          for ($i = 0; $i -lt 20 -and (Test-Path $installedExe); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $installedExe) { throw "Installed application remains after uninstall" }
+          if (-not (Test-Path $marker)) { throw "User data marker was not preserved by uninstall" }
+
+      - name: Verify installer language selection (English and Russian)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installDir = Join-Path $env:ProgramFiles "Blackjack Assistant"
+          $installedExe = Join-Path $installDir "BlackjackAssistant.exe"
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          $startMenuGroup = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Blackjack Assistant"
+          $uninstallRoots = @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+          )
+
+          foreach ($language in @("english", "russian")) {
+            if (Test-Path $installedExe) { throw "An application is already installed before the $language check" }
+            $setup = Start-Process -FilePath "dist\BlackjackAssistant-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=$language" -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Installer failed for language $language`: $($setup.ExitCode)" }
+            if (-not (Test-Path $installedExe)) { throw "Installed launcher missing after $language install" }
+
+            $entries = foreach ($root in $uninstallRoots) {
+              Get-ChildItem $root -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+                Where-Object { $_.DisplayName -eq "Blackjack Assistant RADMIR RP" }
+            }
+            $entry = $entries | Select-Object -First 1
+            if (-not $entry) { throw "Installer registration missing after $language install" }
+            $recordedLanguage = $entry.'Inno Setup: Language'
+            if ($recordedLanguage -ne $language) {
+              throw "Installer language '$language' was registered as '$recordedLanguage'"
+            }
+
+            $shortcuts = @(Get-ChildItem -LiteralPath $startMenuGroup -Filter "*.lnk" -ErrorAction Stop | Select-Object -ExpandProperty Name)
+            if ($language -eq "english") {
+              if ($shortcuts -notcontains "Uninstall Blackjack Assistant.lnk") {
+                throw "English uninstall shortcut missing: $($shortcuts -join ', ')"
+              }
+            } else {
+              if (-not ($shortcuts | Where-Object { $_ -match "[^\x00-\x7F]" })) {
+                throw "Russian uninstall shortcut is not localized: $($shortcuts -join ', ')"
+              }
+            }
+
+            $installed = Start-Process -FilePath $installedExe -ArgumentList "--selftest" -Wait -PassThru
+            if ($installed.ExitCode -ne 0) { throw "Installed app self-test failed after $language install: $($installed.ExitCode)" }
+            $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed for language $language`: $($uninstall.ExitCode)" }
+            for ($i = 0; $i -lt 20 -and (Test-Path $installedExe); $i++) { Start-Sleep -Milliseconds 500 }
+            if (Test-Path $installedExe) { throw "Application remains after the $language uninstall" }
+          }
+
+      - name: In-place upgrade test from v1.0.0
+        shell: pwsh
+        env:
+          CI: "true"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workDir = Join-Path $env:RUNNER_TEMP "blackjack-upgrade-check"
+          New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+          $dataDir = Join-Path $workDir "user-data"
+          $stateFile = Join-Path $workDir "upgrade-state.json"
+          $version100 = Join-Path $workDir "BlackjackAssistant-Setup-v1.0.0.exe"
+          $installDir = Join-Path $env:ProgramFiles "Blackjack Assistant"
+          $installedExe = Join-Path $installDir "BlackjackAssistant.exe"
+
+          if (Test-Path $installedExe) { throw "An application is already installed before the upgrade test" }
+          Invoke-WebRequest -Uri "https://github.com/Flu337/blackJack/releases/download/v1.0.0/BlackjackAssistant-Setup.exe" -OutFile $version100
+          $expectedOldHash = "5da8195376a19395c7f28642580b70cca722c2a745eff1d5d84e0345c649f47d"
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $version100).Hash.ToLower() -ne $expectedOldHash) {
+            throw "Downloaded v1.0.0 installer hash mismatch"
+          }
+          if (((Get-Item -LiteralPath $version100).VersionInfo.ProductVersion).Trim() -ne "1.0.0") {
+            throw "Downloaded installer is not version 1.0.0"
+          }
+          $oldInstall = Start-Process -FilePath $version100 -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
+          if ($oldInstall.ExitCode -ne 0) { throw "v1.0.0 installer failed: $($oldInstall.ExitCode)" }
+          if (-not (Test-Path $installedExe)) { throw "v1.0.0 installed launcher missing" }
+          $uninstallRoots = @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+          )
+          $oldEntries = foreach ($root in $uninstallRoots) {
+            Get-ChildItem $root -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+              Where-Object { $_.DisplayName -eq "Blackjack Assistant RADMIR RP" }
+          }
+          if (-not ($oldEntries | Where-Object { $_.DisplayVersion -eq "1.0.0" })) {
+            throw "Installed v1.0.0 registration not found before upgrade"
+          }
+
+          python tools\upgrade_fixture.py seed --data-dir $dataDir --state $stateFile
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade fixture seed failed" }
+
+          $newInstall = Start-Process -FilePath "dist\BlackjackAssistant-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
+          if ($newInstall.ExitCode -ne 0) { throw "v1.0.1 in-place installer failed: $($newInstall.ExitCode)" }
+          if (-not (Test-Path $installedExe)) { throw "v1.0.1 installed launcher missing" }
+          $newVersion = ((Get-Item -LiteralPath $installedExe).VersionInfo.ProductVersion).Trim()
+          if ($newVersion -ne "1.0.1") { throw "Expected installed version 1.0.1, found '$newVersion'" }
+          $newEntries = foreach ($root in $uninstallRoots) {
+            Get-ChildItem $root -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+              Where-Object { $_.DisplayName -eq "Blackjack Assistant RADMIR RP" }
+          }
+          if (-not ($newEntries | Where-Object { $_.DisplayVersion -eq "1.0.1" })) {
+            throw "Installed v1.0.1 registration not found after upgrade"
+          }
+
+          $env:BLACKJACK_ASSISTANT_DATA_DIR = $dataDir
+          $launch = Start-Process -FilePath $installedExe -ArgumentList "--smoke-offscreen" -Wait -PassThru
+          if ($launch.ExitCode -ne 0) { throw "Upgraded application smoke launch failed: $($launch.ExitCode)" }
+          $installedSelfTest = Start-Process -FilePath $installedExe -ArgumentList "--selftest" -Wait -PassThru
+          if ($installedSelfTest.ExitCode -ne 0) { throw "Upgraded application self-test failed: $($installedSelfTest.ExitCode)" }
+          python tools\upgrade_fixture.py verify --data-dir $dataDir --state $stateFile
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade fixture verification failed" }
+          Remove-Item Env:BLACKJACK_ASSISTANT_DATA_DIR -ErrorAction SilentlyContinue
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BlackjackAssistant-v1.0.0-Windows-x64
+          name: BlackjackAssistant-v1.0.1-Windows-x64
           path: |
             dist/BlackjackAssistant.exe
             dist/BlackjackAssistant-Setup.exe

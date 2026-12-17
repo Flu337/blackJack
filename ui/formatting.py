@@ -17,22 +17,24 @@ from engine.rules import Rules
 from i18n import nt, t
 
 
-def hand_label(hand: HandValue) -> str:
+def hand_label(hand: HandValue, *, from_split: bool = False) -> str:
     if hand.total > 21:
         return t("hand.bust", total=hand.total)
-    if hand.is_blackjack:
+    if hand.is_blackjack and not from_split:
         return t("hand.blackjack")
     if hand.soft:
         return t("hand.soft", total=hand.total)
     return t("hand.hard", total=hand.total)
 
 
-def hand_caption(cards: Iterable[Card], *, dealer: bool = False) -> str:
+def hand_caption(
+    cards: Iterable[Card], *, dealer: bool = False, from_split: bool = False
+) -> str:
     cards = list(cards)
     if not cards:
         return "—"
     hand = hand_value(cards)
-    if hand.is_blackjack:
+    if hand.is_blackjack and not from_split:
         return t("table.hand_blackjack")
     if dealer and len(cards) == 1:
         return t("table.dealer_partial", total=hand.total)
@@ -94,7 +96,7 @@ def localized_explanation(analysis: Analysis) -> str:
         return t("explanation.dealer_blackjack_loss")
 
     action = analysis.recommended
-    hand = hand_label(analysis.player)
+    hand = hand_label(analysis.player, from_split=analysis.context.from_split)
     dealer_total = analysis.dealer_distribution.total
     text = t(
         "explanation.recommended",
@@ -150,10 +152,19 @@ def action_tooltip(analysis: Analysis | None, action: str) -> str:
     if action == "DOUBLE":
         if len(analysis.player_cards) != 2:
             return t("action.reason.double_many")
+        if analysis.rules.double_allowed and analysis.context.from_split and not analysis.rules.double_after_split:
+            return t("action.reason.double_das")
         return t("action.reason.double_disabled")
     if action == "SPLIT":
         if len(analysis.player_cards) != 2:
             return t("action.reason.split_not_pair")
+        if analysis.context.from_split:
+            if analysis.context.split_aces_locked:
+                return t("action.reason.split_aces_locked")
+            if analysis.context.splits_used >= analysis.rules.max_splits:
+                return t("action.reason.split_limit")
+            if analysis.player_cards[0].value == 1 and not analysis.rules.resplit_aces:
+                return t("action.reason.resplit_aces")
         return t("action.reason.split_disabled")
     if action == "SURRENDER":
         return t("action.reason.surrender_disabled")

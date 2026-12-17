@@ -30,6 +30,7 @@ if exist dist rmdir /s /q dist
 "%PYTHON%" -m PyInstaller --noconfirm --clean --onefile --windowed ^
     --name BlackjackAssistant ^
     --icon assets\app.ico ^
+    --version-file installer\version_info.txt ^
     --add-data "assets;assets" ^
     --add-data "i18n;i18n" ^
     --hidden-import mss ^
@@ -41,6 +42,7 @@ echo Building onedir distribution...
 "%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed ^
     --name BlackjackAssistantOnedir ^
     --icon assets\app.ico ^
+    --version-file installer\version_info.txt ^
     --add-data "assets;assets" ^
     --add-data "i18n;i18n" ^
     --hidden-import mss ^

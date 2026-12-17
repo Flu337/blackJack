@@ -1,6 +1,6 @@
 # Blackjack Assistant RADMIR RP — User Guide
 
-Version 1.0.0 · Windows 10/11 x64
+Version 1.0.1 · Windows 10/11 x64
 
 ## Contents
 
@@ -27,7 +27,7 @@ Version 1.0.0 · Windows 10/11 x64
 ### Installer
 
 1. Download `BlackjackAssistant-Setup.exe` from the
-   [v1.0.0 release](https://github.com/Flu337/blackJack/releases/tag/v1.0.0).
+   [v1.0.1 release](https://github.com/Flu337/blackJack/releases/tag/v1.0.1).
 2. Run the installer. Windows may show a SmartScreen warning because the build
    is not code-signed; choose **More info → Run anyway** only if the file came
    from this repository.
@@ -144,6 +144,39 @@ Configure rules under **Settings → Rules**:
 
 Changing a rule invalidates the cached analysis and recalculates immediately.
 
+### SPLIT and DOUBLE play
+
+When **SPLIT** is confirmed, the original pair becomes two independent hands.
+Each hand has its own cards, total, stake and recommendation. Select a hand
+panel to make it active, enter the second card for each new hand, and complete
+hands with the normal HIT/STAND/DOUBLE actions. Re-splitting follows the
+configured split limit and ace rules.
+
+When **DOUBLE** is selected, the card must be confirmed again. The DOUBLE
+opportunity panel shows whether DOUBLE is recommended, its exact EV and
+win/loss/push/bust probabilities, the doubled stake and the expected net result
+for the current base bet. Press **CONFIRM DOUBLE** to apply it. Exactly one
+additional card is accepted; the hand then becomes `DOUBLE_COMPLETE`, receives
+no further player actions and is settled with the doubled stake. DOUBLE after
+split is offered only when double-after-split (DAS) is enabled.
+
+During a tracked split/double round the base-bet field is locked. Monte Carlo
+and player-side recognition application are unavailable until the tracked round
+is finished; manual card entry remains available.
+
+**SPLIT EV model and limits.** SPLIT EV treats `max_splits` as the total number
+of split operations in the round. Re-splitting is chosen only when it is better
+than continuing. A post-split re-split decision uses the remaining round-wide
+budget but does not jointly model future split-budget contention with all other
+unfinished hands. Interactive play still enforces the configured total limit.
+
+The probability summary shown for a recommended **SPLIT** action is
+approximate: it models two independent hands and no later re-split. The table,
+compact overlay and offline Test Recognition summary mark the affected values
+with `≈` and show an explicit note. The SPLIT EV itself uses the configured
+split and re-split rules. Monte Carlo is disabled while a split/double round is
+tracked and its SPLIT simulation does not re-split.
+
 ## 5. Monte Carlo simulation
 
 Press **Monte Carlo** on the Table page.
@@ -157,7 +190,11 @@ Press **Monte Carlo** on the Table page.
   responsive. **Cancel** stops a long run.
 
 Monte Carlo is an estimate. The primary HIT/STAND/DOUBLE/SPLIT recommendation
-and the displayed exact probabilities come from the exact engine.
+and expected value come from the model-exact engine. HIT/STAND/DOUBLE/SURRENDER
+probability summaries are exact within the configured independent-draw model; a
+recommended SPLIT probability summary is approximate (two hands, no re-split)
+and is marked accordingly. Monte Carlo is disabled while a split/double round is
+tracked, and its SPLIT simulation still does not model re-splitting.
 
 **Hidden-card rule:** the simulator receives only the dealer upcard, never the
 hole card.
@@ -411,8 +448,10 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for detailed steps. Common checks:
 - Recognition is heuristic and sensitive to card skin, scale, overlap,
   animation and display scaling.
 - Suit detection is best-effort; rank is the primary signal.
-- The application models one player hand. Split EV is exact, but interactive
-  multi-hand play and Monte Carlo re-splitting are not simulated.
+- Interactive SPLIT/DOUBLE play is implemented. Monte Carlo still does not
+  model re-splitting and is disabled while a split/double round is tracked. The
+  aggregate SPLIT probability summary uses a two-hand, no-re-split approximation
+  and is visibly marked with `≈`; SPLIT EV follows the configured split rules.
 - Probability profiles describe the application's independent model, not the
   game's server-side generator.
 - Recommendations are mathematical estimates, not guarantees. Gambling carries

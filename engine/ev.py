@@ -21,6 +21,22 @@ BUST_TOTAL = 22  # sentinel total used in distributions
 
 
 @dataclass(frozen=True)
+class HandContext:
+    """Optional context for a player hand after it has been split.
+
+    The default context preserves the initial two-card-hand behaviour used by
+    the single-hand analysis tools.  Split hands differ in three important
+    ways: a two-card 21 is not a natural, surrender is no longer available, and
+    doubling depends on the double-after-split rule.  The split counter is a
+    round-wide count, not a per-hand depth.
+    """
+
+    from_split: bool = False
+    splits_used: int = 0
+    split_aces_locked: bool = False
+
+
+@dataclass(frozen=True)
 class OutcomeProbs:
     """Probabilities describing a round/hand result."""
 
@@ -56,6 +72,7 @@ class ActionEval:
     available: bool
     reason: str = ""
     summary: OutcomeProbs | None = None
+    summary_approximate: bool = False
 
 
 @dataclass
@@ -74,12 +91,25 @@ class Analysis:
     explanation: str
     notes: list[str] = field(default_factory=list)
     dealer_natural_excluded: float = 0.0
+    context: HandContext = field(default_factory=HandContext)
 
     @property
     def recommended_ev(self) -> float:
         if self.recommended is None:
             return 0.0
         return self.actions[self.recommended].ev
+
+    @property
+    def summary_approximate(self) -> bool:
+        """Whether the displayed probability summary is an approximation.
+
+        The SPLIT action EV includes the configured round-wide split budget and
+        re-split choices, but its probability summary is a two-hand,
+        no-re-split approximation.  The UI must not label that summary as exact.
+        """
+        if self.recommended is None:
+            return False
+        return self.actions[self.recommended].summary_approximate
 
     @property
     def available_actions(self) -> list[str]:
@@ -160,7 +190,7 @@ class EvCalculator:
         self._best_cache: dict[tuple[int, bool, bool, bool], float] = {}
         self._hit_cache: dict[tuple[int, bool], float] = {}
         self._total_dist_cache: dict[tuple[int, bool], dict[int, float]] = {}
-        self._split_cache: dict[tuple[int, int], float] = {}
+        self._split_round_cache: dict[tuple[int, int], float] = {}
 
     # ------------------------------------------------------------------
     # Basic action values
@@ -225,50 +255,104 @@ class EvCalculator:
     # ------------------------------------------------------------------
     # Splitting
     # ------------------------------------------------------------------
-    def _can_resplit(self, value: int, depth: int) -> bool:
+    def _split_aces_frozen(self, value: int) -> bool:
+        return value == 1 and not self.rules.hit_split_aces
+
+    def _split_can_resplit(self, value: int) -> bool:
         if not self.rules.split_allowed:
             return False
-        if depth >= self.rules.max_splits:
+        if self._split_aces_frozen(value):
             return False
         if value == 1 and not self.rules.resplit_aces:
             return False
         return True
 
-    def split_hand_value(self, value: int, depth: int) -> float:
-        """EV of one split hand that has drawn its first card and is about to
-        receive its second.  ``depth`` is the number of splits already made.
+    def _split_hand_after_draw(self, value: int, card_value: int) -> float:
+        """Value of one split hand once its second card is known."""
+        total, soft = (11, True) if value == 1 else (value, False)
+        new_total, new_soft = add_value(total, soft, card_value)
+        if new_total > 21:
+            return -1.0
+        if self._split_aces_frozen(value):
+            return self.ev_stand(new_total, natural=False)
+        return self._best(
+            new_total,
+            new_soft,
+            can_double=self.rules.double_after_split,
+            natural=False,
+        )
+
+    def _split_pending_ev(
+        self, value: int, hands: int, splits_left: int
+    ) -> float:
+        """Expected total EV of pending one-card split hands.
+
+        ``hands`` hands all start with one card of ``value`` and must draw a
+        second card.  ``splits_left`` is a round-wide budget shared by every
+        pending hand.  A re-split decision consumes one operation and replaces
+        the current hand with two pending hands, so it is evaluated as
+        ``max(continue, re-split)`` rather than unconditionally.  This makes
+        the total number of split operations equal to ``max_splits`` instead of
+        allowing up to ``2 ** max_splits`` terminal hands.
         """
-        key = (value, depth)
-        cached = self._split_cache.get(key)
+        if hands <= 0:
+            return 0.0
+
+        hand_values = [
+            self._split_hand_after_draw(value, card)
+            for card in range(11)
+        ]
+        probabilities = self._value_dist
+        mean_hand_ev = sum(
+            float(probabilities[card]) * hand_values[card]
+            for card in range(1, 11)
+        )
+        if splits_left <= 0 or not self._split_can_resplit(value):
+            return hands * mean_hand_ev
+
+        max_hands = hands + splits_left
+        # q[b][n] = expected total EV of n pending hands with b splits left.
+        q = [[0.0] * (max_hands + 1) for _ in range(splits_left + 1)]
+        for n in range(1, max_hands + 1):
+            q[0][n] = mean_hand_ev + q[0][n - 1]
+
+        for budget in range(1, splits_left + 1):
+            max_n = max_hands - budget
+            for n in range(1, max_n + 1):
+                continuation_future = q[budget][n - 1]
+                expected = 0.0
+                for card in range(1, 11):
+                    p = float(probabilities[card])
+                    if p <= 0.0:
+                        continue
+                    continuation = hand_values[card] + continuation_future
+                    if card == value:
+                        resplit = q[budget - 1][n + 1]
+                        expected += p * max(continuation, resplit)
+                    else:
+                        expected += p * continuation
+                q[budget][n] = expected
+        return q[splits_left][hands]
+
+    def ev_split(self, pair_value: int, splits_used: int = 0) -> float:
+        """Total EV of splitting a pair, in units of the original bet.
+
+        ``splits_used`` is the number of split operations already performed in
+        this round.  The split being evaluated consumes one more operation and
+        must fit within the configured round-wide ``max_splits`` limit.
+        """
+        if not self.rules.split_allowed or splits_used >= self.rules.max_splits:
+            raise ValueError("Splitting is not available")
+        key = (pair_value, splits_used)
+        cached = self._split_round_cache.get(key)
         if cached is not None:
             return cached
-        total, soft = (11, True) if value == 1 else (value, False)
-        one_card_only = value == 1 and not self.rules.hit_split_aces
-        ev = 0.0
-        for card_value in range(1, 11):
-            p = float(self._value_dist[card_value])
-            if p <= 0.0:
-                continue
-            new_total, new_soft = add_value(total, soft, card_value)
-            if one_card_only:
-                ev += p * (
-                    -1.0 if new_total > 21 else self.ev_stand(new_total, natural=False)
-                )
-            elif card_value == value and self._can_resplit(value, depth):
-                ev += p * 2.0 * self.split_hand_value(value, depth + 1)
-            else:
-                ev += p * self._best(
-                    new_total,
-                    new_soft,
-                    can_double=self.rules.double_after_split,
-                    natural=False,
-                )
-        self._split_cache[key] = ev
-        return ev
-
-    def ev_split(self, pair_value: int) -> float:
-        """Total EV of splitting a pair, in units of the original bet."""
-        return 2.0 * self.split_hand_value(pair_value, 1)
+        remaining_after_this_split = self.rules.max_splits - splits_used - 1
+        result = self._split_pending_ev(
+            pair_value, 2, max(0, remaining_after_this_split)
+        )
+        self._split_round_cache[key] = result
+        return result
 
     # ------------------------------------------------------------------
     # Distributions used for probability display
@@ -321,7 +405,10 @@ class EvCalculator:
                 if p <= 0.0:
                     continue
                 total, _ = add_value(hv.total, hv.soft, value)
-                result[total] = result.get(total, 0.0) + p
+                if total > 21:
+                    result[BUST_TOTAL] = result.get(BUST_TOTAL, 0.0) + p
+                else:
+                    result[total] = result.get(total, 0.0) + p
             return result
         if action == "HIT":
             result = {}
@@ -372,7 +459,9 @@ def _make_outcome_probs(
         win += w * prob
         loss += l * prob
         push += p * prob
-    p_bust = total_dist.get(BUST_TOTAL, 0.0)
+    p_bust = sum(
+        prob for total, prob in total_dist.items() if total > 21
+    )
     return OutcomeProbs(
         p_win=win,
         p_loss=loss,
@@ -443,10 +532,13 @@ def settled_result(
     dealer_cards: Iterable[Card],
     rules: Rules,
     bet: float = 1.0,
+    *,
+    from_split: bool = False,
 ) -> tuple[str, float] | None:
     """Deterministic result for a finished round, or ``None`` if unknown.
 
-    Returns ``(outcome, net_profit)`` where outcome is win/loss/push.
+    Returns ``(outcome, net_profit)`` where outcome is win/loss/push.  A
+    split hand reaching 21 is an ordinary 21, not a natural blackjack.
     """
     player_cards = list(player_cards)
     dealer_cards = list(dealer_cards)
@@ -456,7 +548,7 @@ def settled_result(
     dealer = hand_value(dealer_cards)
     if player.total > 21:
         return "loss", -bet
-    natural = player.is_blackjack
+    natural = player.is_blackjack and not from_split
     dealer_natural = dealer.is_blackjack
     if natural and dealer_natural:
         return "push", 0.0
@@ -478,8 +570,14 @@ def analyze(
     dealer_cards: Iterable[Card],
     rules: Rules,
     profile: ProbabilityProfile,
+    *,
+    context: HandContext | None = None,
 ) -> Analysis:
-    """Full exact analysis of the current table state."""
+    """Full exact analysis of the current table state.
+
+    ``context`` is only required for post-split hands.  Omitting it preserves
+    the original single-hand/initial-hand behaviour.
+    """
     player_cards = list(player_cards)
     dealer_cards = list(dealer_cards)
     if not player_cards:
@@ -488,6 +586,7 @@ def analyze(
         raise ValueError("Dealer upcard is required")
 
     rules.validate()
+    context = context or HandContext()
     player = hand_value(player_cards)
     dealer = hand_value(dealer_cards)
     raw_dealer_dist = dealer_distribution(dealer_cards, profile, rules)
@@ -529,7 +628,7 @@ def analyze(
             f"Dealer peek: {dealer_natural_excluded:.1%} natural-blackjack branch "
             "excluded from the action probabilities."
         )
-    player_natural = player.is_blackjack
+    player_natural = player.is_blackjack and not context.from_split
     dealer_known_blackjack = (
         len(dealer_cards) == 2 and dealer.total == 21 and dealer.cards == 2
     ) or (
@@ -550,17 +649,39 @@ def analyze(
             if new_total > 21:
                 immediate_bust += float(ev._value_dist[value])
 
+    pair_value = player_cards[0].value if len(player_cards) == 2 else None
+    is_pair = (
+        pair_value is not None and pair_value == player_cards[1].value
+    )
+    if context.from_split:
+        resplit_allowed = (
+            context.splits_used < rules.max_splits
+            and not context.split_aces_locked
+            and (pair_value != 1 or rules.resplit_aces)
+        )
+    else:
+        resplit_allowed = rules.max_splits >= 1
     split_available = (
         len(player_cards) == 2
-        and player_cards[0].value == player_cards[1].value
+        and is_pair
         and rules.split_allowed
-        and rules.max_splits >= 1
+        and resplit_allowed
+    )
+    double_rule_allows = rules.double_allowed and (
+        rules.double_after_split if context.from_split else True
     )
     double_available = (
-        len(player_cards) == 2 and rules.double_allowed and total < 21 and not player_natural
+        len(player_cards) == 2
+        and double_rule_allows
+        and total < 21
+        and not player_natural
+        and not context.split_aces_locked
     )
     surrender_available = (
-        len(player_cards) == 2 and rules.surrender_allowed and not dealer_known_blackjack
+        len(player_cards) == 2
+        and rules.surrender_allowed
+        and not dealer_known_blackjack
+        and not context.from_split
     )
 
     actions: dict[str, ActionEval] = {}
@@ -584,6 +705,7 @@ def analyze(
             player_cards, dealer_cards, rules, profile, player, dealer, dealer_dist,
             actions, None, summary, 0.0, explanation, notes,
             dealer_natural_excluded=dealer_natural_excluded,
+            context=context,
         )
 
     if player.total > 21:
@@ -593,6 +715,23 @@ def analyze(
             actions, None, OutcomeProbs(p_loss=1.0, p_bust=1.0), 0.0,
             f"Player hand is bust at {player.total}. Start a new round.", notes,
             dealer_natural_excluded=dealer_natural_excluded,
+            context=context,
+        )
+
+    if context.split_aces_locked:
+        actions = {
+            a: ActionEval(a, 0.0, False, "Hand is locked after a split ace")
+            for a in ACTIONS
+        }
+        summary = _make_outcome_probs(
+            {total: 1.0}, dealer_dist.probs, False, payout
+        )
+        return Analysis(
+            player_cards, dealer_cards, rules, profile, player, dealer, dealer_dist,
+            actions, None, summary, 0.0,
+            "Split aces receive one card only; this hand is complete.", notes,
+            dealer_natural_excluded=dealer_natural_excluded,
+            context=context,
         )
 
     # --- EV of every supported action ---------------------------------
@@ -616,12 +755,27 @@ def analyze(
 
     if split_available:
         actions["SPLIT"] = ActionEval(
-            "SPLIT", ev.ev_split(player_cards[0].value), True,
+            "SPLIT",
+            ev.ev_split(player_cards[0].value, context.splits_used),
+            True,
             "Split the pair into two independent hands.",
         )
     else:
-        reason = ("Not a pair" if len(player_cards) != 2
-                  else "Splitting is disabled by the configured rules")
+        if len(player_cards) != 2:
+            reason = "Not a pair"
+        elif not is_pair:
+            reason = "Not a pair"
+        elif rules.split_allowed and context.from_split:
+            if context.split_aces_locked:
+                reason = "Split aces are locked after one card"
+            elif context.splits_used >= rules.max_splits:
+                reason = "Maximum number of splits reached"
+            elif pair_value == 1 and not rules.resplit_aces:
+                reason = "Re-splitting aces is disabled by the configured rules"
+            else:
+                reason = "Splitting is disabled by the configured rules"
+        else:
+            reason = "Splitting is disabled by the configured rules"
         actions["SPLIT"] = ActionEval("SPLIT", 0.0, False, reason)
 
     if surrender_available:
@@ -633,25 +787,32 @@ def analyze(
         actions["SURRENDER"] = ActionEval("SURRENDER", 0.0, False,
                                           "Surrender not allowed for this hand/rules")
 
-    available = [a for a in ACTIONS if actions[a].available]
-    recommended = max(available, key=lambda a: (actions[a].ev, -_action_priority(a)))
-
-    # --- Probability summary for the recommended action ----------------
-    if recommended == "SPLIT":
-        per_hand = ev.split_hand_total_distribution(player_cards[0].value)
-        summary = _split_outcome_probs(per_hand, dealer_dist.probs, payout)
-    elif recommended == "SURRENDER":
-        summary = OutcomeProbs(p_loss=1.0)
-    elif recommended == "DOUBLE":
-        dist = ev.action_total_distribution("DOUBLE", player_cards, player_natural)
-        summary = _make_outcome_probs(dist, dealer_dist.probs, False, payout)
-    elif recommended == "HIT":
-        dist = ev.action_total_distribution("HIT", player_cards, player_natural)
-        summary = _make_outcome_probs(dist, dealer_dist.probs, False, payout)
-    else:  # STAND
-        summary = _make_outcome_probs(
+    def action_summary(action_name: str) -> OutcomeProbs:
+        if action_name == "SPLIT":
+            # Display-only approximation: two hands, no later re-split.
+            # The SPLIT EV above still applies the configured round-wide budget.
+            per_hand = ev.split_hand_total_distribution(player_cards[0].value)
+            return _split_outcome_probs(per_hand, dealer_dist.probs, payout)
+        if action_name == "SURRENDER":
+            return OutcomeProbs(p_loss=1.0)
+        if action_name == "DOUBLE":
+            dist = ev.action_total_distribution("DOUBLE", player_cards, player_natural)
+            return _make_outcome_probs(dist, dealer_dist.probs, False, payout)
+        if action_name == "HIT":
+            dist = ev.action_total_distribution("HIT", player_cards, player_natural)
+            return _make_outcome_probs(dist, dealer_dist.probs, False, payout)
+        return _make_outcome_probs(
             {total: 1.0}, dealer_dist.probs, player_natural, payout
         )
+
+    for action_name, action_eval in actions.items():
+        if action_eval.available:
+            action_eval.summary = action_summary(action_name)
+            action_eval.summary_approximate = action_name == "SPLIT"
+
+    available = [a for a in ACTIONS if actions[a].available]
+    recommended = max(available, key=lambda a: (actions[a].ev, -_action_priority(a)))
+    summary = actions[recommended].summary
 
     # --- Explanation ---------------------------------------------------
     alternatives = sorted(
@@ -703,6 +864,7 @@ def analyze(
         explanation=explanation,
         notes=notes,
         dealer_natural_excluded=dealer_natural_excluded,
+        context=context,
     )
 
 
@@ -710,6 +872,7 @@ __all__ = [
     "ACTIONS",
     "Analysis",
     "ActionEval",
+    "HandContext",
     "OutcomeProbs",
     "EvCalculator",
     "analyze",

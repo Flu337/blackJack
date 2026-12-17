@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from config.settings import AppSettings, SettingsStore
 from i18n import set_language, t
+from recognition import detector
 from recognition.detector import CardDetection, CardRecognizer
 from ui.offline_test_page import EXAMPLE_PATH, OfflineTestPage
 from ui.state import GameState
@@ -76,6 +78,30 @@ def test_all_52_bundled_card_identities_are_recognized() -> None:
         assert [d.rank for d in detections] == list(RANKS), suit
         assert [d.suit for d in detections] == [suit] * len(RANKS), suit
         assert all(d.confidence >= 0.55 for d in detections)
+
+
+def test_all_52_card_identities_are_recognized_from_cyrillic_asset_path(
+    tmp_path, monkeypatch
+) -> None:
+    asset_root = tmp_path / "кириллица" / "активы" / "карты"
+    shutil.copytree(ROOT / "assets" / "cards", asset_root)
+    assert not str(asset_root).isascii()
+    monkeypatch.setattr(detector, "_rank_asset_dir", lambda: asset_root / "ranks")
+    monkeypatch.setattr(detector, "_suit_asset_dir", lambda: asset_root / "suits")
+    detector.rank_templates.cache_clear()
+    detector.suit_templates.cache_clear()
+    try:
+        recognizer = CardRecognizer(max_cards=30)
+        for suit in SUITS:
+            detections = recognizer.recognize(
+                _scene([(suit, rank) for rank in RANKS])
+            )
+            assert [d.rank for d in detections] == list(RANKS), suit
+            assert [d.suit for d in detections] == [suit] * len(RANKS), suit
+            assert all(d.confidence >= 0.55 for d in detections), suit
+    finally:
+        detector.rank_templates.cache_clear()
+        detector.suit_templates.cache_clear()
 
 
 @pytest.mark.parametrize("factor", (0.8, 1.0, 1.2))
@@ -141,6 +167,21 @@ def test_repeated_detection_does_not_duplicate(page) -> None:
     assert [(d.rank, d.suit) for d in widget.detections["player"]] == [
         ("A", "spades"), ("9", "hearts")
     ]
+
+
+def test_offline_test_marks_split_probability_summary_approximate(page):
+    widget, _state, _settings = page
+    widget.detections["player"] = [
+        CardDetection(0, (0, 0, 150, 210), "8", 1.0, 0.5, False, "spades", 1.0),
+        CardDetection(1, (160, 0, 150, 210), "8", 1.0, 0.5, False, "hearts", 1.0),
+    ]
+    widget.detections["dealer"] = [
+        CardDetection(0, (0, 0, 150, 210), "6", 1.0, 0.5, False, "clubs", 1.0),
+    ]
+    widget._refresh_all()
+    text = widget.final_label.text()
+    assert "≈ " in text
+    assert t("table.split_probability_approx") in text
 
 
 def test_import_png_and_jpeg(page, tmp_path, qapp, monkeypatch) -> None:

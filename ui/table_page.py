@@ -36,11 +36,14 @@ from .formatting import (
 )
 from .localized import LocalizedMixin
 from .mc_dialog import MonteCarloDialog
-from .state import GameState
-from .widgets import CardRow, Divider, ProbabilityBar
+from .state import DOUBLE_COMPLETE, DOUBLE_PENDING_CARD, GameState
+from .widgets import CardRow, Divider, ProbabilityBar, clear_layout
 
 RANK_BUTTONS = ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
 ACTIONS = ("HIT", "STAND", "DOUBLE", "SPLIT", "SURRENDER")
+# A recommended DOUBLE is always the highest-EV action.  The extra "strong"
+# label is purely a presentation hint for clearly separated opportunities.
+STRONG_DOUBLE_GAP = 0.10
 
 
 def _pct(value: float | None) -> str:
@@ -200,15 +203,36 @@ class TablePage(LocalizedMixin, QWidget):
 
         player_head = QHBoxLayout()
         player_label = self.localized_label("table.player", "tableRole")
+        self.player_context = QLabel("")
+        self.player_context.setObjectName("fieldHint")
         self.player_total = QLabel("—")
         self.player_total.setObjectName("cardTotal")
         player_head.addWidget(player_label)
+        player_head.addSpacing(8)
+        player_head.addWidget(self.player_context)
         player_head.addStretch(1)
         player_head.addWidget(self.player_total)
         layout.addLayout(player_head)
 
-        self.player_cards = CardRow(width=86, height=120)
-        layout.addWidget(self.player_cards)
+        self.player_hands_area = QScrollArea()
+        self.player_hands_area.setWidgetResizable(True)
+        self.player_hands_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.player_hands_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.player_hands_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.player_hands_area.setMinimumHeight(126)
+        self.player_hands_area.setMaximumHeight(160)
+        self.player_hands_container = QWidget()
+        self.player_hands_layout = QHBoxLayout(self.player_hands_container)
+        self.player_hands_layout.setContentsMargins(0, 0, 0, 0)
+        self.player_hands_layout.setSpacing(8)
+        self.player_hands_area.setWidget(self.player_hands_container)
+        layout.addWidget(self.player_hands_area)
+
+        self.player_cards: CardRow | None = None
         self.player_hint = self.localized_label("table.player_hint", "tableHint")
         self.player_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.player_hint)
@@ -275,12 +299,12 @@ class TablePage(LocalizedMixin, QWidget):
         self._auto_suit_changed(True)
         top.addStretch(1)
 
-        undo = self.localized_button("table.undo", role="ghost")
-        self._bind_tip(undo, "table.undo_tip")
-        undo.clicked.connect(self.state.undo)
+        self.undo_button = self.localized_button("table.undo", role="ghost")
+        self._bind_tip(self.undo_button, "table.undo_tip")
+        self.undo_button.clicked.connect(self.state.undo)
         clear = self.localized_button("table.clear", role="ghost")
         clear.clicked.connect(self.state.clear_cards)
-        top.addWidget(undo)
+        top.addWidget(self.undo_button)
         top.addWidget(clear)
         layout.addLayout(top)
 
@@ -399,6 +423,40 @@ class TablePage(LocalizedMixin, QWidget):
         rec.addWidget(self.summary_label)
         layout.addWidget(recommendation)
 
+        self.double_panel = QFrame()
+        self.double_panel.setObjectName("doublePanel")
+        double_layout = QVBoxLayout(self.double_panel)
+        double_layout.setContentsMargins(14, 10, 14, 11)
+        double_layout.setSpacing(4)
+        double_layout.addWidget(
+            self.localized_label("table.double_section", "sectionTitle")
+        )
+        self.double_indicator = QLabel("")
+        self.double_indicator.setObjectName("doubleIndicator")
+        self.double_indicator.setWordWrap(True)
+        double_layout.addWidget(self.double_indicator)
+        self.double_strength = QLabel("")
+        self.double_strength.setObjectName("doubleStrength")
+        self.double_strength.setWordWrap(True)
+        double_layout.addWidget(self.double_strength)
+        self.double_explanation = QLabel("")
+        self.double_explanation.setObjectName("smallHint")
+        self.double_explanation.setWordWrap(True)
+        double_layout.addWidget(self.double_explanation)
+        self.double_stats = QLabel("")
+        self.double_stats.setObjectName("smallHint")
+        self.double_stats.setWordWrap(True)
+        double_layout.addWidget(self.double_stats)
+        self.double_stake = QLabel("")
+        self.double_stake.setObjectName("smallHint")
+        self.double_stake.setWordWrap(True)
+        double_layout.addWidget(self.double_stake)
+        self.confirm_double_button = QPushButton(t("table.confirm_double"))
+        self.confirm_double_button.setProperty("role", "primary")
+        self.confirm_double_button.clicked.connect(self._confirm_double_direct)
+        double_layout.addWidget(self.confirm_double_button)
+        layout.addWidget(self.double_panel)
+
         action_frame = QFrame()
         action_frame.setObjectName("panel")
         action_layout = QVBoxLayout(action_frame)
@@ -459,6 +517,12 @@ class TablePage(LocalizedMixin, QWidget):
         self.dealer_dist_label.setObjectName("smallHint")
         self.dealer_dist_label.setWordWrap(True)
         probability_layout.addWidget(self.dealer_dist_label)
+        self.split_approx_note = QLabel("")
+        self.split_approx_note.setObjectName("smallHint")
+        self.split_approx_note.setStyleSheet(f"color: {theme.GOLD};")
+        self.split_approx_note.setWordWrap(True)
+        self.split_approx_note.setVisible(False)
+        probability_layout.addWidget(self.split_approx_note)
         layout.addWidget(probability_frame)
 
         bottom = QHBoxLayout()
@@ -481,6 +545,9 @@ class TablePage(LocalizedMixin, QWidget):
     def _set_target(self, target: str) -> None:
         self.state.set_target(target)
 
+    def _select_hand(self, index: int) -> None:
+        self.state.select_hand(index)
+
     def _choose_suit(self, suit: str) -> None:
         self._suit = suit
         self._suit_buttons[suit].setChecked(True)
@@ -497,15 +564,88 @@ class TablePage(LocalizedMixin, QWidget):
         )
 
     def _add_card(self, rank: str) -> None:
+        if self.state.target == "player" and not self.state.can_receive_player_card:
+            self.state.message.emit(t("table.player_entry_blocked"))
+            return
         suit = None if self.auto_suit.isChecked() else self._suit
-        self.state.add_card(rank, suit)
+        card = self.state.add_card(rank, suit)
+        if card is None:
+            self.state.message.emit(t("table.player_entry_blocked"))
 
     def _bet_changed(self, value: float) -> None:
         self.settings.bet = float(value)
+        self._update_double_panel()
         self.settings_changed.emit()
 
     def _select_action(self, action: str) -> None:
-        self.state.select_action(action)
+        state = self.state
+        if not state.tracked_play and action not in ("SPLIT", "DOUBLE"):
+            state.select_action(action)
+            return
+        analysis = state.analysis()
+        if analysis is None:
+            return
+        if action == "SPLIT" and not self._confirm_split():
+            return
+        if action == "DOUBLE" and not self._confirm_double():
+            return
+        if not state.apply_action(action):
+            state.message.emit(t("table.action_disabled"))
+
+    def _double_base_bet(self) -> float:
+        if self.state.tracked_play:
+            if self.state.round_base_bet is not None:
+                return float(self.state.round_base_bet)
+            hand = self.state.active_hand
+            if hand is not None and hand.base_bet > 0:
+                return float(hand.base_bet)
+        return float(self.settings.bet)
+
+    def _confirm_double_direct(self) -> None:
+        if self.state.apply_action("DOUBLE"):
+            self.state.message.emit(t("table.double_confirmed"))
+
+    def _confirm_double(self) -> bool:
+        hand = self.state.active_hand
+        if hand is None:
+            return False
+        base = self._double_base_bet()
+        title = t("table.double_confirm_title")
+        text = t(
+            "table.double_confirm_text",
+            cards=" ".join(card.rank for card in hand.cards),
+            total=hand.total,
+            stake=f"${base:.2f}",
+            doubled_stake=f"${base * 2.0:.2f}",
+        )
+        answer = QMessageBox.question(
+            self,
+            title,
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _confirm_split(self) -> bool:
+        hand = self.state.active_hand
+        if hand is None:
+            return False
+        base = self._double_base_bet()
+        title = t("table.split_confirm_title")
+        text = t(
+            "table.split_confirm_text",
+            cards=" ".join(card.rank for card in hand.cards),
+            stake=f"${base:.2f}",
+        )
+        answer = QMessageBox.question(
+            self,
+            title,
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _reset_rounds(self) -> None:
         answer = QMessageBox.question(
@@ -528,14 +668,24 @@ class TablePage(LocalizedMixin, QWidget):
                 t("table.add_player_first"),
             )
             return
+        if self.state.tracked_play and not self.state.all_hands_complete:
+            QMessageBox.information(
+                self,
+                t("table.end_round_title"),
+                t("table.complete_hands_first"),
+            )
+            return
         dialog = EndRoundDialog(self.state, self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result:
             data = dialog.result
-            self.bet_spin.blockSignals(True)
-            self.bet_spin.setValue(max(0.01, data["bet"]))
-            self.bet_spin.blockSignals(False)
-            self.settings.bet = float(data["bet"])
-            self.state.selected_action = data["action"] or self.state.selected_action
+            if not self.state.tracked_play:
+                self.bet_spin.blockSignals(True)
+                self.bet_spin.setValue(max(0.01, data["bet"]))
+                self.bet_spin.blockSignals(False)
+                self.settings.bet = float(data["bet"])
+                self.state.selected_action = (
+                    data["action"] or self.state.selected_action
+                )
             self.state.record_round(
                 data["outcome"],
                 data["bet"],
@@ -545,6 +695,13 @@ class TablePage(LocalizedMixin, QWidget):
             self.settings_changed.emit()
 
     def _simulate(self) -> None:
+        if self.state.tracked_play:
+            QMessageBox.information(
+                self,
+                t("table.mc_dialog_title"),
+                t("table.mc_unavailable_split"),
+            )
+            return
         if self.analysis is None:
             QMessageBox.information(
                 self,
@@ -588,23 +745,40 @@ class TablePage(LocalizedMixin, QWidget):
         )
         self.player_target.setChecked(self.state.target == "player")
         self.dealer_target.setChecked(self.state.target == "dealer")
-        self.target_hint.setText(
-            t("table.target_player")
-            if self.state.target == "player"
-            else t("table.target_dealer")
-        )
         if abs(self.bet_spin.value() - settings.bet) > 1e-9:
             self.bet_spin.blockSignals(True)
             self.bet_spin.setValue(max(0.01, float(settings.bet)))
             self.bet_spin.blockSignals(False)
+        self.bet_spin.setEnabled(not self.state.tracked_play)
+        self.bet_spin.setToolTip(
+            t("table.bet_locked_tip") if self.state.tracked_play else ""
+        )
+        self.mc_button.setEnabled(not self.state.tracked_play)
+        self.mc_button.setToolTip(
+            t("table.mc_unavailable_split")
+            if self.state.tracked_play
+            else t("table.mc_tip")
+        )
+        self.undo_button.setEnabled(not self.state.tracked_play)
+        self.undo_button.setToolTip(
+            t("table.undo_locked")
+            if self.state.tracked_play
+            else t("table.undo_tip")
+        )
 
         self.dealer_cards.set_cards(
             self.state.dealer_cards,
             hole_card=len(self.state.dealer_cards) == 1,
         )
-        self.player_cards.set_cards(self.state.player_cards)
+        self._update_target_hint()
+        self._refresh_player_hands()
         self.dealer_total.setText(hand_caption(self.state.dealer_cards, dealer=True))
-        self.player_total.setText(hand_caption(self.state.player_cards))
+        active = self.state.active_hand
+        self.player_total.setText(
+            hand_caption(active.cards, from_split=active.from_split)
+            if active is not None and active.cards
+            else "—"
+        )
         if not self.state.dealer_cards:
             self.dealer_hint.setText(t("table.dealer_upcard"))
             self.dealer_hint.setVisible(True)
@@ -618,10 +792,148 @@ class TablePage(LocalizedMixin, QWidget):
 
         self.analysis = self.state.analysis()
         self._update_recommendation()
+        self._update_double_panel()
         self._update_probabilities()
 
     def _rules_caption(self) -> str:
         return rules_caption(self.state.settings.rules)
+
+    def _hand_status(self, hand, index: int) -> tuple[str, str]:
+        if hand.status == DOUBLE_PENDING_CARD:
+            return t("table.hand_badge_double_pending"), "warn"
+        if hand.status == DOUBLE_COMPLETE:
+            return t("table.hand_badge_double_complete"), "good"
+        if hand.is_complete:
+            return t("table.hand_badge_complete"), "good"
+        if hand.is_waiting:
+            return t("table.hand_badge_waiting"), "warn"
+        if index == self.state.active_hand_index:
+            return t("table.hand_badge_active"), "good"
+        return t("table.hand_badge_ready"), ""
+
+    def _refresh_player_hands(self) -> None:
+        clear_layout(self.player_hands_layout)
+        hands = self.state.hands
+        if not hands:
+            row = CardRow(width=86, height=120)
+            row.set_cards([], placeholders=2)
+            self.player_hands_layout.addWidget(row)
+            self.player_cards = row
+            self.player_hint.setVisible(True)
+            self.player_hands_area.setMinimumHeight(126)
+            self.player_hands_area.setMaximumHeight(126)
+            self.player_context.setText("")
+            self.player_context.setVisible(False)
+            return
+
+        if len(hands) == 1 and not self.state.tracked_play:
+            row = CardRow(width=86, height=120)
+            row.set_cards(hands[0].cards)
+            self.player_hands_layout.addWidget(row)
+            self.player_cards = row
+            self.player_hands_area.setMinimumHeight(126)
+            self.player_hands_area.setMaximumHeight(126)
+            self.player_context.setText("")
+            self.player_context.setVisible(False)
+            return
+
+        self.player_context.setVisible(True)
+        self.player_context.setText(
+            t(
+                "table.hand_context",
+                n=max(0, self.state.active_hand_index) + 1,
+                total=len(hands),
+            )
+        )
+        self.player_cards = None
+        active_row: CardRow | None = None
+        for index, hand in enumerate(hands):
+            active = index == self.state.active_hand_index
+            panel = QFrame()
+            panel.setObjectName("handPanel")
+            panel.setProperty("active", active)
+            panel.style().unpolish(panel)
+            panel.style().polish(panel)
+            panel_layout = QVBoxLayout(panel)
+            panel_layout.setContentsMargins(8, 5, 8, 6)
+            panel_layout.setSpacing(3)
+
+            header = QHBoxLayout()
+            header.setSpacing(6)
+            total_text = (
+                hand_caption(hand.cards, from_split=hand.from_split)
+                if hand.cards
+                else "—"
+            )
+            stake_text = f"${hand.stake:.2f}"
+            if hand.doubled:
+                stake_text += " " + t("table.hand_doubled_marker")
+            select = QPushButton(
+                t(
+                    "table.hand_summary",
+                    n=index + 1,
+                    total=total_text,
+                    stake=stake_text,
+                )
+            )
+            select.setProperty("role", "handSelect")
+            select.setCursor(Qt.CursorShape.PointingHandCursor)
+            select.setToolTip(t("table.hand_select_tip", n=index + 1))
+            select.clicked.connect(
+                lambda _checked=False, i=index: self._select_hand(i)
+            )
+            header.addWidget(select, 1)
+            badge_text, tone = self._hand_status(hand, index)
+            badge = QLabel(badge_text)
+            badge.setObjectName("handBadge")
+            badge.setProperty("tone", tone)
+            header.addWidget(badge)
+            panel_layout.addLayout(header)
+
+            row = CardRow(width=64, height=86)
+            row.set_cards(
+                hand.cards,
+                placeholders=1 if hand.is_waiting else 0,
+            )
+            panel_layout.addWidget(row)
+            self.player_hands_layout.addWidget(panel)
+            if active:
+                active_row = row
+        self.player_hands_layout.addStretch(1)
+        self.player_cards = active_row
+        self.player_hands_area.setMinimumHeight(150)
+        self.player_hands_area.setMaximumHeight(150)
+        self.player_hint.setVisible(not self.state.player_cards)
+
+    def _update_target_hint(self) -> None:
+        if self.state.target == "dealer":
+            self.target_hint.setText(t("table.target_dealer"))
+            return
+        if not self.state.tracked_play:
+            self.target_hint.setText(t("table.target_player"))
+            return
+        hand = self.state.active_hand
+        if hand is None:
+            self.target_hint.setText(t("table.target_player"))
+        elif hand.is_waiting:
+            key = {
+                "DOUBLE": "table.hand_waiting_double",
+                "HIT": "table.hand_waiting_hit",
+                "DEAL": "table.hand_waiting_split",
+            }.get(hand.pending_action or "", "table.hand_waiting_hit")
+            self.target_hint.setText(t(key))
+        elif hand.is_complete:
+            if self.state.all_hands_complete:
+                self.target_hint.setText(t("table.round_complete"))
+            else:
+                self.target_hint.setText(t("table.hand_complete_hint"))
+        else:
+            self.target_hint.setText(
+                t(
+                    "table.choose_action_hint",
+                    n=self.state.active_hand_index + 1,
+                )
+            )
 
     def _update_recommendation(self) -> None:
         analysis = self.analysis
@@ -630,22 +942,46 @@ class TablePage(LocalizedMixin, QWidget):
             self.action_label.setStyleSheet("")
             self.ev_label.setText("—")
             self.rec_badge.setText(t("table.waiting"))
-            self.rec_badge.setProperty("tone", "")
+            badge_tone = ""
+            summary_text = t("table.enter_both")
+            if self.state.tracked_play:
+                hand = self.state.active_hand
+                if hand is not None and hand.is_waiting:
+                    key = {
+                        "DOUBLE": "table.hand_waiting_double",
+                        "HIT": "table.hand_waiting_hit",
+                        "DEAL": "table.hand_waiting_split",
+                    }.get(hand.pending_action or "", "table.hand_waiting_hit")
+                    summary_text = t(key)
+                elif hand is not None and hand.is_complete:
+                    self.rec_badge.setText(t("table.hand_badge_complete"))
+                    badge_tone = "good"
+                    summary_text = (
+                        t("table.round_complete")
+                        if self.state.all_hands_complete
+                        else t("table.hand_complete_hint")
+                    )
+            self.rec_badge.setProperty("tone", badge_tone)
             self.rec_badge.style().unpolish(self.rec_badge)
             self.rec_badge.style().polish(self.rec_badge)
-            self.summary_label.setText(t("table.enter_both"))
+            self.summary_label.setText(summary_text)
             self.rec_note.setText("")
             for value in self.metric_values.values():
                 value.setText("—")
             for button in self.action_buttons.values():
                 button.setEnabled(False)
                 button.setText(button.property("action"))
-                button.setToolTip(t("table.add_both_first"))
+                button.setToolTip(
+                    t("table.action_disabled")
+                    if self.state.tracked_play
+                    else t("table.add_both_first")
+                )
                 button.setChecked(False)
             return
 
         action = analysis.recommended
         selected = self.state.selected_action
+        legacy_selected = selected if not self.state.tracked_play else None
         if action is None:
             self.action_label.setText("—")
             self.action_label.setStyleSheet("")
@@ -664,26 +1000,32 @@ class TablePage(LocalizedMixin, QWidget):
                 button.setEnabled(available)
                 button.setText(f"{name}\n{_ev(result.ev) if result else '—'}")
                 button.setToolTip(action_tooltip(analysis, name))
+                button.setChecked(False)
             return
 
         self.action_label.setText(action)
         color = theme.ACTION_COLORS.get(action, theme.TEXT)
         self.action_label.setStyleSheet(f"color: {color};")
         self.ev_label.setText(_ev(analysis.recommended_ev))
-        self.rec_badge.setText(t("table.logged") if selected else t("table.best_play"))
+        self.rec_badge.setText(
+            t("table.logged") if legacy_selected else t("table.best_play")
+        )
         tone = "good" if action in ("STAND", "DOUBLE") else ""
         self.rec_badge.setProperty("tone", tone)
         self.rec_badge.style().unpolish(self.rec_badge)
         self.rec_badge.style().polish(self.rec_badge)
 
         summary = analysis.summary
-        self.metric_values["win"].setText(_pct(summary.p_win))
-        self.metric_values["loss"].setText(_pct(summary.p_loss))
-        self.metric_values["push"].setText(_pct(summary.p_push))
-        self.metric_values["bust"].setText(_pct(summary.p_bust))
+        approximate = "≈ " if analysis.summary_approximate else ""
+        self.metric_values["win"].setText(approximate + _pct(summary.p_win))
+        self.metric_values["loss"].setText(approximate + _pct(summary.p_loss))
+        self.metric_values["push"].setText(approximate + _pct(summary.p_push))
+        self.metric_values["bust"].setText(approximate + _pct(summary.p_bust))
         self.summary_label.setText(localized_explanation(analysis))
-        if selected:
-            self.rec_note.setText(t("table.recorded_decision", action=selected))
+        if legacy_selected:
+            self.rec_note.setText(
+                t("table.recorded_decision", action=legacy_selected)
+            )
         else:
             self.rec_note.setText(t("table.ev_per_unit"))
 
@@ -692,8 +1034,156 @@ class TablePage(LocalizedMixin, QWidget):
             available = bool(result and result.available)
             button.setEnabled(available)
             button.setText(f"{name}\n{_ev(result.ev) if result else '—'}")
-            button.setChecked(selected == name)
+            button.setChecked(legacy_selected == name)
             button.setToolTip(action_tooltip(analysis, name))
+
+    def _set_double_indicator(self, text: str, tone: str) -> None:
+        self.double_indicator.setText(text)
+        color = {
+            "good": theme.GREEN,
+            "warn": theme.GOLD,
+            "bad": theme.RED,
+            "muted": theme.TEXT_MUTED,
+        }.get(tone, theme.TEXT)
+        self.double_indicator.setStyleSheet(
+            f"color: {color}; font-weight: 800;"
+        )
+        self.double_panel.setProperty("tone", tone)
+        self.double_panel.style().unpolish(self.double_panel)
+        self.double_panel.style().polish(self.double_panel)
+
+    def _set_double_button_role(self, primary: bool) -> None:
+        self.confirm_double_button.setProperty(
+            "role", "primary" if primary else "action"
+        )
+        self.confirm_double_button.style().unpolish(self.confirm_double_button)
+        self.confirm_double_button.style().polish(self.confirm_double_button)
+
+    def _update_double_panel(self) -> None:
+        analysis = self.analysis
+        hand = self.state.active_hand
+        if analysis is None:
+            if hand is not None and hand.is_double_pending:
+                self.double_panel.setVisible(True)
+                self._set_double_indicator(t("table.double_pending"), "warn")
+                self.double_strength.setVisible(False)
+                self.double_explanation.setText(t("table.hand_waiting_double"))
+                self.double_explanation.setVisible(True)
+                self.double_stats.setVisible(False)
+                self.double_stake.setText(
+                    t("table.double_stake_only", stake=f"${hand.stake:.2f}")
+                )
+                self.double_stake.setVisible(True)
+                self.double_stake.setToolTip("")
+                self.confirm_double_button.setText(t("table.confirm_double"))
+                self.confirm_double_button.setEnabled(False)
+                self._set_double_button_role(False)
+                return
+            if hand is not None and hand.is_double_complete:
+                self.double_panel.setVisible(True)
+                self._set_double_indicator(t("table.double_complete"), "good")
+                self.double_strength.setVisible(False)
+                self.double_explanation.setText(
+                    t("table.double_complete_explanation")
+                )
+                self.double_explanation.setVisible(True)
+                self.double_stats.setVisible(False)
+                self.double_stake.setText(
+                    t("table.double_stake_only", stake=f"${hand.stake:.2f}")
+                )
+                self.double_stake.setVisible(True)
+                self.double_stake.setToolTip("")
+                self.confirm_double_button.setText(t("table.confirm_double"))
+                self.confirm_double_button.setEnabled(False)
+                self._set_double_button_role(False)
+                return
+            self.double_panel.setVisible(False)
+            return
+
+        self.double_panel.setVisible(True)
+        double_eval = analysis.actions.get("DOUBLE")
+        self.confirm_double_button.setText(t("table.confirm_double"))
+        if double_eval is None or not double_eval.available:
+            self._set_double_indicator(t("table.double_unavailable"), "muted")
+            self.double_strength.setVisible(False)
+            self.double_explanation.setText(action_tooltip(analysis, "DOUBLE"))
+            self.double_explanation.setVisible(True)
+            self.double_stats.setVisible(False)
+            self.double_stake.setVisible(False)
+            self.confirm_double_button.setEnabled(False)
+            self._set_double_button_role(False)
+            return
+
+        other_actions = [
+            (name, action.ev)
+            for name, action in analysis.actions.items()
+            if name != "DOUBLE" and action.available
+        ]
+        best_other_name, best_other_ev = (
+            max(other_actions, key=lambda item: item[1])
+            if other_actions
+            else ("", 0.0)
+        )
+        is_recommended = analysis.recommended == "DOUBLE"
+        if is_recommended:
+            self._set_double_indicator(t("table.double_recommended"), "good")
+            gap = double_eval.ev - best_other_ev
+            self.double_strength.setText(t("table.double_strong"))
+            self.double_strength.setVisible(gap >= STRONG_DOUBLE_GAP)
+            self.double_explanation.setText(
+                t(
+                    "table.double_explanation_recommended",
+                    upcard=analysis.dealer_distribution.total,
+                    action=best_other_name,
+                    gap=gap,
+                )
+            )
+        else:
+            self._set_double_indicator(
+                t("table.double_available_not_optimal"), "warn"
+            )
+            self.double_strength.setVisible(False)
+            self.double_explanation.setText(
+                t(
+                    "table.double_explanation_not_optimal",
+                    action=analysis.recommended or "—",
+                    upcard=analysis.dealer_distribution.total,
+                    double_ev=double_eval.ev,
+                    action_ev=best_other_ev,
+                )
+            )
+        self.double_explanation.setVisible(True)
+
+        summary = double_eval.summary
+        if summary is not None:
+            self.double_stats.setText(
+                t(
+                    "table.double_stats",
+                    win=f"{summary.p_win * 100:.1f}",
+                    loss=f"{summary.p_loss * 100:.1f}",
+                    push=f"{summary.p_push * 100:.1f}",
+                    bust=f"{summary.p_bust * 100:.1f}",
+                )
+            )
+            self.double_stats.setVisible(True)
+        else:
+            self.double_stats.setVisible(False)
+        base = self._double_base_bet()
+        doubled_stake = base * 2.0
+        expected_amount = double_eval.ev * base
+        sign = "+" if expected_amount >= 0 else "-"
+        amount_text = f"{sign}${abs(expected_amount):.2f}"
+        self.double_stake.setText(
+            t(
+                "table.double_stake_expected",
+                stake=f"${doubled_stake:.2f}",
+                amount=amount_text,
+            )
+        )
+        self.double_stake.setToolTip(t("table.double_ev_note"))
+        self.double_stake.setVisible(True)
+        self.confirm_double_button.setEnabled(True)
+        self._set_double_button_role(is_recommended)
 
     def _update_probabilities(self) -> None:
         analysis = self.analysis
@@ -703,12 +1193,15 @@ class TablePage(LocalizedMixin, QWidget):
             self.prob_context.setText("—")
             self.reach_label.setText(t("table.player_final_unknown"))
             self.dealer_dist_label.setText(t("table.dealer_final_unknown"))
+            self.split_approx_note.setText("")
+            self.split_approx_note.setVisible(False)
             return
         summary = analysis.summary
-        self.bars["win"].set_value(summary.p_win)
-        self.bars["loss"].set_value(summary.p_loss)
-        self.bars["push"].set_value(summary.p_push)
-        self.bars["bust"].set_value(summary.p_bust)
+        approximate = analysis.summary_approximate
+        self.bars["win"].set_value(summary.p_win, approximate=approximate)
+        self.bars["loss"].set_value(summary.p_loss, approximate=approximate)
+        self.bars["push"].set_value(summary.p_push, approximate=approximate)
+        self.bars["bust"].set_value(summary.p_bust, approximate=approximate)
         distribution = analysis.dealer_distribution
         self.bars["dealer_bust"].set_value(distribution.bust_probability)
         self.prob_context.setText(
@@ -741,6 +1234,11 @@ class TablePage(LocalizedMixin, QWidget):
             if parts
             else t("table.dealer_final_unknown")
         )
+        approximate = bool(analysis.summary_approximate)
+        self.split_approx_note.setText(
+            t("table.split_probability_approx") if approximate else ""
+        )
+        self.split_approx_note.setVisible(approximate)
 
 
 __all__ = ["TablePage", "RANK_BUTTONS", "ACTIONS"]

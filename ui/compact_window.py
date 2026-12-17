@@ -26,11 +26,11 @@ from .state import GameState
 from .widgets import CardRow
 
 
-def _total(cards, *, dealer: bool = False) -> str:
+def _total(cards, *, dealer: bool = False, from_split: bool = False) -> str:
     if not cards:
         return "—"
     value = hand_value(cards)
-    if value.is_blackjack:
+    if value.is_blackjack and not from_split:
         return "BJ"
     if dealer and len(cards) == 1:
         return f"{value.total}+"
@@ -233,21 +233,58 @@ class CompactWindow(LocalizedMixin, QWidget):
 
     def refresh(self, state: GameState) -> None:
         self._last_state = state
-        self.round_label.setText(f"R{state.round_number:02d}")
+        round_text = f"R{state.round_number:02d}"
+        if len(state.hands) > 1 or state.tracked_play:
+            round_text += " · " + t(
+                "compact.hand_indicator",
+                n=max(0, state.active_hand_index) + 1,
+                total=len(state.hands),
+            )
+        self.round_label.setText(round_text)
         self.dealer_cards.set_cards(
             state.dealer_cards,
             hole_card=len(state.dealer_cards) == 1,
             placeholders=0 if state.dealer_cards else 1,
         )
-        self.player_cards.set_cards(
-            state.player_cards,
-            placeholders=0 if state.player_cards else 2,
-        )
+        active = state.active_hand
+        cards = active.cards if active is not None else state.player_cards
+        placeholders = 2
+        if cards:
+            placeholders = 1 if active is not None and active.is_waiting else 0
+        self.player_cards.set_cards(cards, placeholders=placeholders)
         self.dealer_total.setText(_total(state.dealer_cards, dealer=True))
-        self.player_total.setText(_total(state.player_cards))
+        self.player_total.setText(
+            _total(cards, from_split=active.from_split if active is not None else False)
+        )
 
         analysis = state.analysis()
         if analysis is None:
+            if state.tracked_play and active is not None and active.is_waiting:
+                key = {
+                    "DOUBLE": "table.hand_waiting_double",
+                    "HIT": "table.hand_waiting_hit",
+                    "DEAL": "table.hand_waiting_split",
+                }.get(active.pending_action or "", "table.hand_waiting_hit")
+                self.action_label.setText(t("compact.waiting"))
+                self.action_label.setStyleSheet(f"color: {theme.TEXT_MUTED};")
+                self.ev_label.setText("")
+                self.detail_label.setText(t(key))
+                return
+            if state.tracked_play and active is not None and active.is_complete:
+                self.action_label.setText(t("compact.complete"))
+                self.action_label.setStyleSheet(f"color: {theme.TEXT_MUTED};")
+                self.ev_label.setText("")
+                if active.is_double_complete:
+                    self.detail_label.setText(
+                        t("table.double_complete_explanation")
+                    )
+                else:
+                    self.detail_label.setText(
+                        t("compact.round_complete")
+                        if state.all_hands_complete
+                        else t("table.hand_complete_hint")
+                    )
+                return
             self.action_label.setText("—")
             self.action_label.setStyleSheet("")
             self.ev_label.setText("")
@@ -264,15 +301,21 @@ class CompactWindow(LocalizedMixin, QWidget):
         self.action_label.setStyleSheet(f"color: {theme.action_color(recommended)};")
         self.ev_label.setText(t("compact.ev", ev=analysis.recommended_ev))
         summary = analysis.summary
-        self.detail_label.setText(
-            t(
-                "compact.win_bust",
-                win=f"{summary.p_win * 100:.1f}",
-                bust=f"{summary.p_bust * 100:.1f}",
+        if summary:
+            key = (
+                "compact.win_bust_approx"
+                if analysis.summary_approximate
+                else "compact.win_bust"
             )
-            if summary
-            else localized_explanation(analysis)
-        )
+            self.detail_label.setText(
+                t(
+                    key,
+                    win=f"{summary.p_win * 100:.1f}",
+                    bust=f"{summary.p_bust * 100:.1f}",
+                )
+            )
+        else:
+            self.detail_label.setText(localized_explanation(analysis))
 
     # ------------------------------------------------------------------
     def _toggle_topmost(self) -> None:

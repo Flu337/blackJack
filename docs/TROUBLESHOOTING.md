@@ -1,4 +1,4 @@
-# Troubleshooting — Blackjack Assistant RADMIR RP 1.0.0
+# Troubleshooting — Blackjack Assistant RADMIR RP 1.0.1
 
 ## Installation and launch
 
@@ -97,7 +97,7 @@ screenshot you are permitted to use.
 
 It should not. Only the first dealer card (upcard) is used for the decision.
 Additional dealer cards are final/hole cards used for settlement and history.
-If you see otherwise, verify the version is 1.0.0 and report the exact cards and
+If you see otherwise, verify the version is 1.0.1 and report the exact cards and
 rules.
 
 ### Changing the dealer's second card changes the recommendation
@@ -124,11 +124,14 @@ The profile is a model, not a live deck. The default is uniform/infinite-deck.
 Custom profiles change both the recommendation and the simulation. Observed
 frequency is historical data, not a prediction.
 
-### Split recommendation seems incomplete
+### Split or double behavior seems incomplete
 
-The engine computes split EV, but the table models one player hand. Interactive
-multi-hand play and re-splitting inside Monte Carlo are not simulated. This is a
-documented limitation, not a hidden card read.
+SPLIT creates independent interactive hands and DOUBLE locks a hand after
+exactly one card. Monte Carlo is unavailable during tracked split/double play
+and does not model re-splitting. The aggregate SPLIT probability summary uses a
+two-hand, no-re-split approximation; it is marked with `≈` and an explicit note
+in the table, compact overlay and offline Test Recognition summary. See the
+[User Guide](USER_GUIDE.md#split-and-double-play) for the expected workflow.
 
 ## Sessions, history and data
 
@@ -181,7 +184,7 @@ application does not require custom fonts.
 ### Language does not change
 
 Use **Settings → Language**. Switching is immediate. If only some labels change,
-the build is inconsistent; reinstall 1.0.0. If the selection reverts after
+the build is inconsistent; reinstall 1.0.1. If the selection reverts after
 restart, the settings file is not writable.
 
 ### Text is clipped at 125–150% display scaling
@@ -239,7 +242,7 @@ Then run `dist\BlackjackAssistantDebug.exe --selftest`.
 
 Include:
 
-- application version (1.0.0);
+- application version (1.0.1);
 - Windows version and display scaling;
 - whether you used manual input, live recognition or Test Recognition;
 - exact cards, dealer upcard and configured rules;

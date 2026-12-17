@@ -1,4 +1,4 @@
-"""Package the Stage 3 release archives and checksums.
+"""Package the current release archives and checksums.
 
 Run after build_installer.bat:
     .venv\\Scripts\\python.exe tools\\package_release.py
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 SOURCE_FILES = (
     "main.py",

@@ -14,7 +14,7 @@ from config.paths import database_path
 from engine.cards import RANKS, Card, rank_value
 from engine.rules import Rules
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rounds (
@@ -37,11 +37,82 @@ CREATE TABLE IF NOT EXISTS rounds (
     rules TEXT NOT NULL DEFAULT '{}',
     profile_name TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT 'manual',
-    notes TEXT NOT NULL DEFAULT ''
+    notes TEXT NOT NULL DEFAULT '',
+    hands_json TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_rounds_created ON rounds(created_at);
 CREATE INDEX IF NOT EXISTS idx_rounds_outcome ON rounds(outcome);
 """
+
+
+@dataclass
+class HandRecord:
+    """Serializable snapshot of one player hand inside a recorded round."""
+
+    cards: list[Card] = field(default_factory=list)
+    total: int = 0
+    soft: bool = False
+    natural: bool = False
+    stake: float = 0.0
+    doubled: bool = False
+    from_split: bool = False
+    actions: list[str] = field(default_factory=list)
+    action: str = ""
+    recommended: str | None = None
+    outcome: str | None = None
+    net: float = 0.0
+    ev: float | None = None
+    p_win: float | None = None
+    p_loss: float | None = None
+    p_push: float | None = None
+    p_bust: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "cards": [card.to_dict() for card in self.cards],
+            "total": self.total,
+            "soft": self.soft,
+            "natural": self.natural,
+            "stake": self.stake,
+            "doubled": self.doubled,
+            "from_split": self.from_split,
+            "actions": list(self.actions),
+            "action": self.action,
+            "recommended": self.recommended,
+            "outcome": self.outcome,
+            "net": self.net,
+            "ev": self.ev,
+            "p_win": self.p_win,
+            "p_loss": self.p_loss,
+            "p_push": self.p_push,
+            "p_bust": self.p_bust,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "HandRecord":
+        try:
+            cards = [Card.from_dict(item) for item in data.get("cards", [])]
+        except (TypeError, ValueError, KeyError):
+            cards = []
+        return cls(
+            cards=cards,
+            total=int(data.get("total", 0)),
+            soft=bool(data.get("soft", False)),
+            natural=bool(data.get("natural", False)),
+            stake=float(data.get("stake", 0.0)),
+            doubled=bool(data.get("doubled", False)),
+            from_split=bool(data.get("from_split", False)),
+            actions=[str(item) for item in data.get("actions", [])],
+            action=str(data.get("action", "")),
+            recommended=data.get("recommended"),
+            outcome=data.get("outcome"),
+            net=float(data.get("net", 0.0)),
+            ev=_optional_float(data.get("ev")),
+            p_win=_optional_float(data.get("p_win")),
+            p_loss=_optional_float(data.get("p_loss")),
+            p_push=_optional_float(data.get("p_push")),
+            p_bust=_optional_float(data.get("p_bust")),
+        )
 
 
 @dataclass
@@ -66,6 +137,7 @@ class RoundRecord:
     profile_name: str = ""
     source: str = "manual"
     notes: str = ""
+    hands: list[HandRecord] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -73,7 +145,18 @@ class RoundRecord:
 
     @property
     def player_text(self) -> str:
+        if self.hands:
+            return " | ".join(
+                " ".join(_card_label(card) for card in hand.cards)
+                for hand in self.hands
+            )
         return " ".join(_card_label(c) for c in self.player_cards)
+
+    @property
+    def player_total_text(self) -> str:
+        if self.hands:
+            return " / ".join(str(hand.total) for hand in self.hands)
+        return str(self.player_total)
 
     @property
     def dealer_text(self) -> str:
@@ -100,6 +183,7 @@ class RoundRecord:
             self.profile_name,
             self.source,
             self.notes,
+            json.dumps([hand.to_dict() for hand in self.hands]),
         )
 
     @classmethod
@@ -116,6 +200,27 @@ class RoundRecord:
                 return data if isinstance(data, dict) else {}
             except (ValueError, TypeError):
                 return {}
+
+        def hands(text: str | None) -> list[HandRecord]:
+            try:
+                data = json.loads(text or "[]")
+            except (ValueError, TypeError):
+                return []
+            if not isinstance(data, list):
+                return []
+            records: list[HandRecord] = []
+            for item in data:
+                if isinstance(item, dict):
+                    try:
+                        records.append(HandRecord.from_dict(item))
+                    except (TypeError, ValueError):
+                        continue
+            return records
+
+        try:
+            hand_payload = row["hands_json"]
+        except (IndexError, KeyError):
+            hand_payload = "[]"
 
         return cls(
             id=row["id"],
@@ -138,6 +243,7 @@ class RoundRecord:
             profile_name=row["profile_name"],
             source=row["source"],
             notes=row["notes"],
+            hands=hands(hand_payload),
         )
 
 
@@ -176,16 +282,77 @@ def _card_label(card: Card) -> str:
     return f"{card.rank}{card.suit}" if card.suit else card.rank
 
 
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class Database:
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = str(path) if path is not None else str(database_path())
+        preexisting = self.path != ":memory:" and Path(self.path).exists()
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
+        self.last_migration_backup: Path | None = None
+        self._migrate_schema(preexisting)
+
+    # ------------------------------------------------------------------
+    def _migrate_schema(self, preexisting: bool) -> None:
+        """Create or additively migrate the schema without rewriting rows."""
+        version_row = self.conn.execute("PRAGMA user_version").fetchone()
+        version = int(version_row[0]) if version_row else 0
+        table = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='rounds'"
+        ).fetchone()
+        columns: set[str] = set()
+        if table is not None:
+            columns = {
+                str(row["name"])
+                for row in self.conn.execute("PRAGMA table_info(rounds)")
+            }
+        old_schema = table is not None and "hands_json" not in columns
+        if old_schema and preexisting:
+            self._backup_before_v2()
+
         self.conn.executescript(SCHEMA)
-        self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        self.conn.commit()
+        columns = {
+            str(row["name"])
+            for row in self.conn.execute("PRAGMA table_info(rounds)")
+        }
+        if "hands_json" not in columns:
+            with self.conn:
+                self.conn.execute(
+                    "ALTER TABLE rounds ADD COLUMN hands_json TEXT NOT NULL DEFAULT '[]'"
+                )
+        if version < SCHEMA_VERSION or "hands_json" not in columns:
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.conn.commit()
+
+    def _backup_before_v2(self) -> Path:
+        source = Path(self.path)
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        target = source.with_name(
+            f"{source.name}.pre-v2-{timestamp}.bak"
+        )
+        backup_conn = None
+        try:
+            backup_conn = sqlite3.connect(target)
+            self.conn.backup(backup_conn)
+        except (OSError, sqlite3.Error) as exc:
+            raise OSError(
+                f"Could not create the pre-migration backup at {target}: {exc}"
+            ) from exc
+        finally:
+            if backup_conn is not None:
+                backup_conn.close()
+        self.last_migration_backup = target
+        return target
 
     # ------------------------------------------------------------------
     def close(self) -> None:
@@ -200,8 +367,8 @@ class Database:
             INSERT INTO rounds (
                 created_at, player_cards, dealer_cards, player_total, dealer_total,
                 action, recommended, outcome, bet, net, ev, p_win, p_loss, p_push,
-                p_bust, rules, profile_name, source, notes
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                p_bust, rules, profile_name, source, notes, hands_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             record.to_row(),
         )
@@ -251,11 +418,18 @@ class Database:
         ).fetchone()
         if row is None:
             return Stats()
-        blackjack_wins = sum(
-            1
-            for record in self.all_rounds()
-            if record.outcome == "win" and len(record.player_cards) == 2 and record.player_total == 21
-        )
+        blackjack_wins = 0
+        for record in self.all_rounds():
+            if record.outcome != "win":
+                continue
+            if record.hands:
+                if any(hand.natural for hand in record.hands):
+                    blackjack_wins += 1
+            elif (
+                len(record.player_cards) == 2
+                and record.player_total == 21
+            ):
+                blackjack_wins += 1
         return Stats(
             total_rounds=int(row["total"]),
             wins=int(row["wins"]),
@@ -275,8 +449,13 @@ class Database:
             "dealer": {r: 0 for r in RANKS},
         }
         for record in self.all_rounds():
-            for card in record.player_cards:
-                counts["player"][card.rank] += 1
+            if record.hands:
+                for hand in record.hands:
+                    for card in hand.cards:
+                        counts["player"][card.rank] += 1
+            else:
+                for card in record.player_cards:
+                    counts["player"][card.rank] += 1
             for card in record.dealer_cards:
                 counts["dealer"][card.rank] += 1
         combined = {r: counts["player"][r] + counts["dealer"][r] for r in RANKS}
@@ -342,7 +521,7 @@ class Database:
                     "id", "timestamp", "player_cards", "dealer_cards",
                     "player_total", "dealer_total", "action", "recommended",
                     "outcome", "bet", "net", "ev", "p_win", "p_loss", "p_push",
-                    "p_bust", "profile", "source", "notes",
+                    "p_bust", "profile", "source", "notes", "hands",
                 ]
             )
             for r in records:
@@ -357,9 +536,16 @@ class Database:
                         "" if r.p_push is None else f"{r.p_push:.6f}",
                         "" if r.p_bust is None else f"{r.p_bust:.6f}",
                         r.profile_name, r.source, r.notes,
+                        json.dumps([hand.to_dict() for hand in r.hands]),
                     ]
                 )
         return len(records)
 
 
-__all__ = ["Database", "RoundRecord", "Stats", "SCHEMA_VERSION"]
+__all__ = [
+    "Database",
+    "HandRecord",
+    "RoundRecord",
+    "Stats",
+    "SCHEMA_VERSION",
+]
