@@ -392,7 +392,10 @@ class EvCalculator:
                 if p <= 0.0:
                     continue
                 total, _ = add_value(hv.total, hv.soft, value)
-                result[total] = result.get(total, 0.0) + p
+                if total > 21:
+                    result[BUST_TOTAL] = result.get(BUST_TOTAL, 0.0) + p
+                else:
+                    result[total] = result.get(total, 0.0) + p
             return result
         if action == "HIT":
             result = {}
@@ -443,7 +446,9 @@ def _make_outcome_probs(
         win += w * prob
         loss += l * prob
         push += p * prob
-    p_bust = total_dist.get(BUST_TOTAL, 0.0)
+    p_bust = sum(
+        prob for total, prob in total_dist.items() if total > 21
+    )
     return OutcomeProbs(
         p_win=win,
         p_loss=loss,
@@ -769,25 +774,29 @@ def analyze(
         actions["SURRENDER"] = ActionEval("SURRENDER", 0.0, False,
                                           "Surrender not allowed for this hand/rules")
 
-    available = [a for a in ACTIONS if actions[a].available]
-    recommended = max(available, key=lambda a: (actions[a].ev, -_action_priority(a)))
-
-    # --- Probability summary for the recommended action ----------------
-    if recommended == "SPLIT":
-        per_hand = ev.split_hand_total_distribution(player_cards[0].value)
-        summary = _split_outcome_probs(per_hand, dealer_dist.probs, payout)
-    elif recommended == "SURRENDER":
-        summary = OutcomeProbs(p_loss=1.0)
-    elif recommended == "DOUBLE":
-        dist = ev.action_total_distribution("DOUBLE", player_cards, player_natural)
-        summary = _make_outcome_probs(dist, dealer_dist.probs, False, payout)
-    elif recommended == "HIT":
-        dist = ev.action_total_distribution("HIT", player_cards, player_natural)
-        summary = _make_outcome_probs(dist, dealer_dist.probs, False, payout)
-    else:  # STAND
-        summary = _make_outcome_probs(
+    def action_summary(action_name: str) -> OutcomeProbs:
+        if action_name == "SPLIT":
+            per_hand = ev.split_hand_total_distribution(player_cards[0].value)
+            return _split_outcome_probs(per_hand, dealer_dist.probs, payout)
+        if action_name == "SURRENDER":
+            return OutcomeProbs(p_loss=1.0)
+        if action_name == "DOUBLE":
+            dist = ev.action_total_distribution("DOUBLE", player_cards, player_natural)
+            return _make_outcome_probs(dist, dealer_dist.probs, False, payout)
+        if action_name == "HIT":
+            dist = ev.action_total_distribution("HIT", player_cards, player_natural)
+            return _make_outcome_probs(dist, dealer_dist.probs, False, payout)
+        return _make_outcome_probs(
             {total: 1.0}, dealer_dist.probs, player_natural, payout
         )
+
+    for action_name, action_eval in actions.items():
+        if action_eval.available:
+            action_eval.summary = action_summary(action_name)
+
+    available = [a for a in ACTIONS if actions[a].available]
+    recommended = max(available, key=lambda a: (actions[a].ev, -_action_priority(a)))
+    summary = actions[recommended].summary
 
     # --- Explanation ---------------------------------------------------
     alternatives = sorted(
