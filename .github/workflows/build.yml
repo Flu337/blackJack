@@ -80,6 +80,53 @@ jobs:
           python tools\package_release.py
           if ($LASTEXITCODE -ne 0) { throw "Release packaging failed" }
 
+      - name: Verify checksums, portable ZIP and Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $checksumLines = Get-Content "dist\RELEASE_CHECKSUMS.txt" | Where-Object { $_ -match "^[0-9a-f]{64}\s+" }
+          if ($checksumLines.Count -ne 4) { throw "Expected four checksum entries, found $($checksumLines.Count)" }
+          foreach ($line in $checksumLines) {
+            if ($line -notmatch "^([0-9a-f]{64})\s+(\S+)\s+(\d+) bytes$") { throw "Unexpected checksum line: $line" }
+            $expectedHash = $Matches[1]
+            $name = $Matches[2]
+            $expectedSize = [int64]$Matches[3]
+            $file = Join-Path "dist" $name
+            if (-not (Test-Path $file)) { throw "Missing release artifact: $name" }
+            $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLower()
+            if ($actualHash -ne $expectedHash) { throw "SHA-256 mismatch: $name" }
+            if ((Get-Item -LiteralPath $file).Length -ne $expectedSize) { throw "Size mismatch: $name" }
+          }
+
+          $portableDir = Join-Path $env:RUNNER_TEMP "blackjack-portable"
+          Expand-Archive -LiteralPath "dist\BlackjackAssistant-Windows-x64.zip" -DestinationPath $portableDir -Force
+          $portableExe = Join-Path $portableDir "BlackjackAssistant\BlackjackAssistant.exe"
+          if (-not (Test-Path $portableExe)) { throw "Portable ZIP launcher missing" }
+          $portable = Start-Process -FilePath $portableExe -ArgumentList "--selftest" -Wait -PassThru
+          if ($portable.ExitCode -ne 0) { throw "Portable ZIP self-test failed: $($portable.ExitCode)" }
+
+          $dataDir = Join-Path $env:LOCALAPPDATA "BlackjackAssistant"
+          New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+          $marker = Join-Path $dataDir "rc-preservation-marker.txt"
+          Set-Content -LiteralPath $marker -Value "preserve" -Encoding ascii
+
+          $installer = Start-Process -FilePath "dist\BlackjackAssistant-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Windows installer failed: $($installer.ExitCode)" }
+          $installDir = Join-Path $env:ProgramFiles "Blackjack Assistant"
+          $installedExe = Join-Path $installDir "BlackjackAssistant.exe"
+          if (-not (Test-Path $installedExe)) { throw "Installed application launcher missing" }
+          $installed = Start-Process -FilePath $installedExe -ArgumentList "--selftest" -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "Installed application self-test failed: $($installed.ExitCode)" }
+
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Installer uninstaller missing" }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller failed: $($uninstall.ExitCode)" }
+          for ($i = 0; $i -lt 20 -and (Test-Path $installedExe); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $installedExe) { throw "Installed application remains after uninstall" }
+          if (-not (Test-Path $marker)) { throw "User data marker was not preserved by uninstall" }
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
