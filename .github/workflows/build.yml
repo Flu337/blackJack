@@ -93,7 +93,7 @@ jobs:
             throw "Checksum manifest version is not $expected"
           }
           foreach ($file in @("dist\BlackjackAssistant.exe", "dist\BlackjackAssistantOnedir\BlackjackAssistantOnedir.exe", "dist\BlackjackAssistant-Setup.exe")) {
-            $version = (Get-Item -LiteralPath $file).VersionInfo.ProductVersion
+            $version = ((Get-Item -LiteralPath $file).VersionInfo.ProductVersion).Trim()
             if ($version -ne $expected) { throw "$file reports version '$version', expected '$expected'" }
           }
 
@@ -164,7 +164,7 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $version100).Hash.ToLower() -ne $expectedOldHash) {
             throw "Downloaded v1.0.0 installer hash mismatch"
           }
-          if ((Get-Item -LiteralPath $version100).VersionInfo.ProductVersion -ne "1.0.0") {
+          if (((Get-Item -LiteralPath $version100).VersionInfo.ProductVersion).Trim() -ne "1.0.0") {
             throw "Downloaded installer is not version 1.0.0"
           }
           $oldInstall = Start-Process -FilePath $version100 -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
@@ -190,7 +190,7 @@ jobs:
           $newInstall = Start-Process -FilePath "dist\BlackjackAssistant-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru
           if ($newInstall.ExitCode -ne 0) { throw "v1.0.1 in-place installer failed: $($newInstall.ExitCode)" }
           if (-not (Test-Path $installedExe)) { throw "v1.0.1 installed launcher missing" }
-          $newVersion = (Get-Item -LiteralPath $installedExe).VersionInfo.ProductVersion
+          $newVersion = ((Get-Item -LiteralPath $installedExe).VersionInfo.ProductVersion).Trim()
           if ($newVersion -ne "1.0.1") { throw "Expected installed version 1.0.1, found '$newVersion'" }
           $newEntries = foreach ($root in $uninstallRoots) {
             Get-ChildItem $root -ErrorAction SilentlyContinue |
