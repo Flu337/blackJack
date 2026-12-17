@@ -804,14 +804,17 @@ class OfflineTestPage(LocalizedMixin, QWidget):
                         ev=f"{result.recommended_ev:+.3f}",
                     )
                 )
-                parts.append(
-                    t(
-                        "test.final_probabilities",
-                        win=f"{result.summary.p_win * 100:.1f}%",
-                        loss=f"{result.summary.p_loss * 100:.1f}%",
-                        push=f"{result.summary.p_push * 100:.1f}%",
-                    )
+                probabilities = t(
+                    "test.final_probabilities",
+                    win=f"{result.summary.p_win * 100:.1f}%",
+                    loss=f"{result.summary.p_loss * 100:.1f}%",
+                    push=f"{result.summary.p_push * 100:.1f}%",
                 )
+                if result.summary_approximate:
+                    probabilities = "≈ " + probabilities
+                parts.append(probabilities)
+                if result.summary_approximate:
+                    parts.append(t("table.split_probability_approx"))
         except ValueError:
             parts.append(t("test.final_invalid"))
         self.final_label.setText("\n".join(parts))

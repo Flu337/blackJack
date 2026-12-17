@@ -146,6 +146,20 @@ def test_initial_ace_split_is_allowed_but_ace_resplit_requires_rule():
     assert with_resplit.actions["SPLIT"].available
 
 
+def test_split_probability_summary_is_flagged_approximate():
+    initial = analyze(cards("8", "8"), cards("6"), Rules(), ProbabilityProfile())
+    assert initial.recommended == "SPLIT"
+    assert initial.summary is not None
+    assert initial.summary_approximate
+    assert initial.actions["SPLIT"].summary_approximate
+    assert not initial.actions["HIT"].summary_approximate
+
+    ordinary = analyze(cards("10", "6"), cards("6"), Rules(), ProbabilityProfile())
+    assert ordinary.recommended != "SPLIT"
+    assert not ordinary.summary_approximate
+    assert all(not action.summary_approximate for action in ordinary.actions.values())
+
+
 def test_resplit_limit_is_round_wide():
     rules = Rules(max_splits=3)
     at_limit = analyze(

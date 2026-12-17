@@ -35,11 +35,13 @@ The update adds:
 | Independent split-hand state, recommendations and active selection | Complete |
 | DOUBLE one-card lock, stakes and explicit states | Complete |
 | DOUBLE opportunity panel and confirmation button | Complete |
+| SPLIT probability summaries visibly marked approximate | Complete |
 | Additive SQLite schema v2 migration and backup | Complete |
 | Unicode-safe recognition asset loading | Complete |
 | Russian and English localization parity | Complete |
-| Automated test suite | 283 passed locally; Windows CI runs the same suite |
+| Automated test suite | 286 passed locally; Windows CI runs the same suite |
 | Windows CI installer and portable checks | Automated in the Windows workflow |
+| Installer language selection (English and Russian) | Automated in the Windows workflow |
 | In-place upgrade from v1.0.0 | Automated in the Windows workflow using an isolated runner fixture |
 | v1.0.1 GitHub release | **Not created — awaiting approval** |
 | v1.0.0 release and assets | Preserved |
@@ -50,13 +52,13 @@ Local command:
 
 ```text
 .venv\Scripts\python.exe -m pytest -q
-283 passed
+286 passed
 ```
 
 Windows CI runs the same suite under Python 3.12 with PyInstaller, checks the
 application self-test, tests the packaged EXEs and portable ZIP, installs and
-uninstalls the real Inno Setup installer, and performs the v1.0.0 in-place
-upgrade verification.
+uninstalls the real Inno Setup installer in English and Russian, and performs
+the v1.0.0 in-place upgrade verification.
 
 Coverage includes:
 
@@ -67,6 +69,10 @@ Coverage includes:
 - independent split hands, active-hand selection, one-card DOUBLE locking and
   DAS restrictions;
 - DOUBLE win/loss/push/bust probabilities and doubled-stake accounting;
+- approximate SPLIT probability summaries flagged in the engine and visibly
+  marked in the table, compact overlay and offline Test Recognition summary;
+- installer language selection, registered language and localized shortcuts for
+  English and Russian;
 - dealer hidden-card isolation in shared UI state and Monte Carlo;
 - settled outcomes using the complete dealer hand;
 - session controls, undo, restart persistence and Clear History isolation;
@@ -129,8 +135,9 @@ release only after approval.
    confidence requires confirmation, and suit recognition remains best-effort.
 3. Monte Carlo is disabled while a split/double round is tracked and still does
    not model re-splitting.
-4. The initial split probability summary uses a two-hand, no-re-split
-   approximation; per-hand post-split recommendations use the split context.
+4. The aggregate SPLIT probability summary uses a two-hand, no-re-split
+   approximation and is visibly marked as approximate; per-hand post-split
+   recommendations use the split context and SPLIT EV applies configured rules.
 5. Re-split EV uses the remaining round-wide split budget but does not jointly
    model future budget contention with other unfinished hands. Interactive play
    still enforces the total split limit.

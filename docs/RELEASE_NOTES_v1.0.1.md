@@ -39,6 +39,10 @@ history, analytics, bilingual interface, installer and v1.0.0 release assets.
 - Only one additional card is simulated for DOUBLE, followed by automatic
   stand. Monte Carlo is unavailable while a split/double round is tracked and
   still does not re-split.
+- A probability summary for a recommended SPLIT action is explicitly marked as
+  approximate in the table, compact overlay and offline Test Recognition summary.
+  It models two hands and no re-split; SPLIT EV applies the configured split and
+  re-split rules.
 - The table, history and compact overlay display separate split hands. User
   settings, probability profiles and historical records from v1.0.0 remain
   usable.
@@ -55,11 +59,14 @@ history, analytics, bilingual interface, installer and v1.0.0 release assets.
 
 ## Validation
 
-- 283 automated tests pass.
+- 286 automated tests pass.
 - Windows CI verifies the test suite, self-test, one-file/one-folder packages,
   portable ZIP, installer compilation and checksums.
 - The packaged and installed applications pass `--selftest`, including the
   SPLIT/DOUBLE checks.
+- The Windows CI installer checks cover English and Russian `/LANG` selection,
+  the registered installer language, localized Start-menu uninstall shortcuts
+  and installed-application self-tests.
 - The v1.0.0-to-v1.0.1 upgrade test confirms settings, profiles, history rows
   and the pre-migration backup.
 
@@ -73,8 +80,9 @@ layouts, a Cyrillic asset path and the offline screenshot tester.
   and heavy overlap.
 - Monte Carlo is disabled during tracked split/double play and does not model
   re-splitting.
-- The aggregate initial SPLIT probability summary still uses a two-hand,
-  no-re-split approximation.
+- The aggregate initial SPLIT probability summary uses a two-hand, no-re-split
+  approximation and is visibly marked with `≈` and an explicit note. SPLIT EV
+  follows the configured split and re-split rules.
 - Re-split EV does not jointly model budget contention with other unfinished
   hands; the interactive total limit is still enforced.
 - Executables are unsigned, so Windows SmartScreen may warn.

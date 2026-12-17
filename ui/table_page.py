@@ -517,6 +517,12 @@ class TablePage(LocalizedMixin, QWidget):
         self.dealer_dist_label.setObjectName("smallHint")
         self.dealer_dist_label.setWordWrap(True)
         probability_layout.addWidget(self.dealer_dist_label)
+        self.split_approx_note = QLabel("")
+        self.split_approx_note.setObjectName("smallHint")
+        self.split_approx_note.setStyleSheet(f"color: {theme.GOLD};")
+        self.split_approx_note.setWordWrap(True)
+        self.split_approx_note.setVisible(False)
+        probability_layout.addWidget(self.split_approx_note)
         layout.addWidget(probability_frame)
 
         bottom = QHBoxLayout()
@@ -1010,10 +1016,11 @@ class TablePage(LocalizedMixin, QWidget):
         self.rec_badge.style().polish(self.rec_badge)
 
         summary = analysis.summary
-        self.metric_values["win"].setText(_pct(summary.p_win))
-        self.metric_values["loss"].setText(_pct(summary.p_loss))
-        self.metric_values["push"].setText(_pct(summary.p_push))
-        self.metric_values["bust"].setText(_pct(summary.p_bust))
+        approximate = "≈ " if analysis.summary_approximate else ""
+        self.metric_values["win"].setText(approximate + _pct(summary.p_win))
+        self.metric_values["loss"].setText(approximate + _pct(summary.p_loss))
+        self.metric_values["push"].setText(approximate + _pct(summary.p_push))
+        self.metric_values["bust"].setText(approximate + _pct(summary.p_bust))
         self.summary_label.setText(localized_explanation(analysis))
         if legacy_selected:
             self.rec_note.setText(
@@ -1186,12 +1193,15 @@ class TablePage(LocalizedMixin, QWidget):
             self.prob_context.setText("—")
             self.reach_label.setText(t("table.player_final_unknown"))
             self.dealer_dist_label.setText(t("table.dealer_final_unknown"))
+            self.split_approx_note.setText("")
+            self.split_approx_note.setVisible(False)
             return
         summary = analysis.summary
-        self.bars["win"].set_value(summary.p_win)
-        self.bars["loss"].set_value(summary.p_loss)
-        self.bars["push"].set_value(summary.p_push)
-        self.bars["bust"].set_value(summary.p_bust)
+        approximate = analysis.summary_approximate
+        self.bars["win"].set_value(summary.p_win, approximate=approximate)
+        self.bars["loss"].set_value(summary.p_loss, approximate=approximate)
+        self.bars["push"].set_value(summary.p_push, approximate=approximate)
+        self.bars["bust"].set_value(summary.p_bust, approximate=approximate)
         distribution = analysis.dealer_distribution
         self.bars["dealer_bust"].set_value(distribution.bust_probability)
         self.prob_context.setText(
@@ -1224,6 +1234,11 @@ class TablePage(LocalizedMixin, QWidget):
             if parts
             else t("table.dealer_final_unknown")
         )
+        approximate = bool(analysis.summary_approximate)
+        self.split_approx_note.setText(
+            t("table.split_probability_approx") if approximate else ""
+        )
+        self.split_approx_note.setVisible(approximate)
 
 
 __all__ = ["TablePage", "RANK_BUTTONS", "ACTIONS"]

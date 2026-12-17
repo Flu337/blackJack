@@ -266,12 +266,15 @@ class ProbabilityBar(QWidget):
             f"QProgressBar::chunk {{ background: {color}; border-radius: 4px; }}"
         )
 
-    def set_value(self, fraction: float, color: str | None = None) -> None:
+    def set_value(
+        self, fraction: float, color: str | None = None, *, approximate: bool = False
+    ) -> None:
         fraction = max(0.0, min(1.0, float(fraction)))
         if color and color != self._color:
             self.set_color(color)
         self.bar.setValue(int(round(fraction * 1000)))
-        self.value_label.setText(f"{fraction * 100:.1f}%")
+        prefix = "≈ " if approximate else ""
+        self.value_label.setText(prefix + f"{fraction * 100:.1f}%")
         self.value_label.setStyleSheet(
             f"font-size: 9pt; font-weight: 700; color: {self._color};"
         )

@@ -1,4 +1,4 @@
-name: release
+﻿name: release
 
 on:
   push:
@@ -113,15 +113,17 @@ jobs:
             - functional Hustle Online DOUBLE play with explicit pending/complete states, a one-card limit, automatic locking and doubled-stake settlement;
             - a DOUBLE opportunity panel with win/loss/push/bust probabilities, monetary EV, and a CONFIRM DOUBLE button;
             - additive SQLite schema v2 history for split hands, including a pre-migration backup;
+            - SPLIT probability summaries explicitly marked approximate (two hands, no re-split), while SPLIT EV follows the configured split/re-split rules;
             - Unicode-safe Windows card-image loading and a Cyrillic-path regression test.
 
             Upgrade notes: existing settings, probability profiles and history are preserved. The
             first v1.0.1 launch creates a local database backup and applies the additive schema
             migration. Portable and installer builds remain compatible with Windows 10/11 x64.
 
-            Validation: 283 automated tests pass, the Windows CI workflow verifies one-file,
-            one-folder, portable ZIP and installer builds, and an in-place v1.0.0-to-v1.0.1 upgrade
-            test confirms settings, profiles and history preservation.
+            Validation: 286 automated tests pass, the Windows CI workflow verifies one-file,
+            one-folder, portable ZIP and installer builds, exercises installer language selection
+            in English and Russian, and an in-place v1.0.0-to-v1.0.1 upgrade test confirms
+            settings, profiles and history preservation.
 
             Live RADMIR RP compatibility is UNVERIFIED. The game was unavailable during testing;
             recognition was validated with bundled cards, synthetic layouts, a Cyrillic path and

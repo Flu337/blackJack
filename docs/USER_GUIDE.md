@@ -164,6 +164,19 @@ During a tracked split/double round the base-bet field is locked. Monte Carlo
 and player-side recognition application are unavailable until the tracked round
 is finished; manual card entry remains available.
 
+**SPLIT EV model and limits.** SPLIT EV treats `max_splits` as the total number
+of split operations in the round. Re-splitting is chosen only when it is better
+than continuing. A post-split re-split decision uses the remaining round-wide
+budget but does not jointly model future split-budget contention with all other
+unfinished hands. Interactive play still enforces the configured total limit.
+
+The probability summary shown for a recommended **SPLIT** action is
+approximate: it models two independent hands and no later re-split. The table,
+compact overlay and offline Test Recognition summary mark the affected values
+with `≈` and show an explicit note. The SPLIT EV itself uses the configured
+split and re-split rules. Monte Carlo is disabled while a split/double round is
+tracked and its SPLIT simulation does not re-split.
+
 ## 5. Monte Carlo simulation
 
 Press **Monte Carlo** on the Table page.
@@ -177,9 +190,11 @@ Press **Monte Carlo** on the Table page.
   responsive. **Cancel** stops a long run.
 
 Monte Carlo is an estimate. The primary HIT/STAND/DOUBLE/SPLIT recommendation
-and the displayed exact probabilities come from the exact engine. Monte Carlo
-is disabled while a split/double round is tracked, and its SPLIT simulation
-still does not model re-splitting.
+and expected value come from the model-exact engine. HIT/STAND/DOUBLE/SURRENDER
+probability summaries are exact within the configured independent-draw model; a
+recommended SPLIT probability summary is approximate (two hands, no re-split)
+and is marked accordingly. Monte Carlo is disabled while a split/double round is
+tracked, and its SPLIT simulation still does not model re-splitting.
 
 **Hidden-card rule:** the simulator receives only the dealer upcard, never the
 hole card.
@@ -435,7 +450,8 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for detailed steps. Common checks:
 - Suit detection is best-effort; rank is the primary signal.
 - Interactive SPLIT/DOUBLE play is implemented. Monte Carlo still does not
   model re-splitting and is disabled while a split/double round is tracked. The
-  initial split probability summary uses a two-hand, no-re-split approximation.
+  aggregate SPLIT probability summary uses a two-hand, no-re-split approximation
+  and is visibly marked with `≈`; SPLIT EV follows the configured split rules.
 - Probability profiles describe the application's independent model, not the
   game's server-side generator.
 - Recommendations are mathematical estimates, not guarantees. Gambling carries

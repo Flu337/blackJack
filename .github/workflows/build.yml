@@ -144,6 +144,57 @@ jobs:
           if (Test-Path $installedExe) { throw "Installed application remains after uninstall" }
           if (-not (Test-Path $marker)) { throw "User data marker was not preserved by uninstall" }
 
+      - name: Verify installer language selection (English and Russian)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installDir = Join-Path $env:ProgramFiles "Blackjack Assistant"
+          $installedExe = Join-Path $installDir "BlackjackAssistant.exe"
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          $startMenuGroup = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Blackjack Assistant"
+          $uninstallRoots = @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+          )
+
+          foreach ($language in @("english", "russian")) {
+            if (Test-Path $installedExe) { throw "An application is already installed before the $language check" }
+            $setup = Start-Process -FilePath "dist\BlackjackAssistant-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LANG=$language" -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Installer failed for language $language`: $($setup.ExitCode)" }
+            if (-not (Test-Path $installedExe)) { throw "Installed launcher missing after $language install" }
+
+            $entries = foreach ($root in $uninstallRoots) {
+              Get-ChildItem $root -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+                Where-Object { $_.DisplayName -eq "Blackjack Assistant RADMIR RP" }
+            }
+            $entry = $entries | Select-Object -First 1
+            if (-not $entry) { throw "Installer registration missing after $language install" }
+            $recordedLanguage = $entry.'Inno Setup: Language'
+            if ($recordedLanguage -ne $language) {
+              throw "Installer language '$language' was registered as '$recordedLanguage'"
+            }
+
+            $shortcuts = @(Get-ChildItem -LiteralPath $startMenuGroup -Filter "*.lnk" -ErrorAction Stop | Select-Object -ExpandProperty Name)
+            if ($language -eq "english") {
+              if ($shortcuts -notcontains "Uninstall Blackjack Assistant.lnk") {
+                throw "English uninstall shortcut missing: $($shortcuts -join ', ')"
+              }
+            } else {
+              if (-not ($shortcuts | Where-Object { $_ -match "[^\x00-\x7F]" })) {
+                throw "Russian uninstall shortcut is not localized: $($shortcuts -join ', ')"
+              }
+            }
+
+            $installed = Start-Process -FilePath $installedExe -ArgumentList "--selftest" -Wait -PassThru
+            if ($installed.ExitCode -ne 0) { throw "Installed app self-test failed after $language install: $($installed.ExitCode)" }
+            $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed for language $language`: $($uninstall.ExitCode)" }
+            for ($i = 0; $i -lt 20 -and (Test-Path $installedExe); $i++) { Start-Sleep -Milliseconds 500 }
+            if (Test-Path $installedExe) { throw "Application remains after the $language uninstall" }
+          }
+
       - name: In-place upgrade test from v1.0.0
         shell: pwsh
         env:

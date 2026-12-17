@@ -30,9 +30,10 @@ that the file came from this repository before running it.
 
 ## Features
 
-- **Exact blackjack mathematics** for hit, stand, double, split and surrender,
-  including soft/hard totals, naturals, dealer soft 17 rules, peek rules and
-  configurable card probabilities.
+- **Model-exact EV and recommendations** for hit, stand, double, split and
+  surrender, including soft/hard totals, naturals, dealer soft 17 rules, peek
+  rules and configurable card probabilities. SPLIT probability summaries are
+  explicitly approximate and are marked in the interface.
 - **Player-first recommendations:** only the dealer upcard is used while the
   player is deciding. The hole/final dealer cards are used for settlement and
   history, not to peek at the hidden card.
@@ -132,9 +133,14 @@ are documented in [PROJECT_STATUS.md](PROJECT_STATUS.md) and the
 - Recognition is tuned for standard light-faced playing cards. Unusual card
   skins, heavy overlap, animation or very small cards can reduce confidence.
 - Suit recognition is best-effort; rank recognition is the primary signal.
-- Interactive SPLIT/DOUBLE play is implemented, but Monte Carlo still does not
-  model re-splitting and is disabled while a split/double round is tracked. The
-  initial split probability summary uses a two-hand, no-re-split approximation.
+- SPLIT EV treats `max_splits` as round-wide split operations and chooses
+  re-split only when beneficial. A post-split re-split EV uses the remaining
+  round budget but does not jointly model future budget contention with other
+  unfinished hands. Interactive play still enforces the configured total limit.
+- Monte Carlo is disabled while a split/double round is tracked and still does
+  not model re-splitting. The probability summary for a recommended SPLIT action
+  is a two-hand, no-re-split approximation and is visibly marked as approximate
+  in the table, compact overlay and offline Test Recognition summary.
 - Server-side rules and the game's random generator cannot be verified from a
   desktop application.
 - The executables are unsigned, so SmartScreen may show a warning.
@@ -144,7 +150,7 @@ are documented in [PROJECT_STATUS.md](PROJECT_STATUS.md) and the
 The v1.0.1 suite contains deterministic engine/probability tests, independent
 mathematical checks, split/double state and UI tests, database migration tests,
 localization checks, card-asset validation, Unicode-path recognition tests and
-Qt UI regression tests. The last local run passed **283 tests**. Windows CI
+Qt UI regression tests. The last local run passed **286 tests**. Windows CI
 also performs an in-place v1.0.0-to-v1.0.1 upgrade check. See
 [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for details.
 

@@ -11,7 +11,7 @@
 
 ```text
 .venv\Scripts\python.exe -m pytest -q
-283 passed
+286 passed
 ```
 
 No test was skipped and no failure was ignored. The same suite runs in the
@@ -35,7 +35,11 @@ The v1.0.1 tests cover:
 - each hand can be doubled at most once;
 - DOUBLE after split permitted only with DAS;
 - DOUBLE disabled by table rules;
-- full per-action probability summaries, including win/loss/push/bust.
+- full per-action probability summaries, including win/loss/push/bust;
+- SPLIT probability summaries are flagged as approximate in the engine and shown
+  with `≈` values plus an explicit localized note in the table, compact overlay
+  and offline Test Recognition final summary; ordinary non-split summaries are
+  not marked approximate.
 
 ## 3. Mathematical validation
 
@@ -97,7 +101,10 @@ The Windows CI workflow:
 - verifies version metadata (`1.0.1`) and SHA-256/size integrity;
 - extracts and runs the portable ZIP application;
 - silently installs the real installer, runs the installed application
-  self-test, uninstalls it and verifies user-data preservation.
+  self-test, uninstalls it and verifies user-data preservation;
+- installs separately with `/LANG=english` and `/LANG=russian`, verifies the
+  language reported by Inno Setup, the localized Start-menu uninstall shortcut,
+  the installed application self-test and clean uninstall for each language.
 
 The v1.0.1 installed application self-test includes SPLIT and DOUBLE checks, so
 the upgraded application verifies both new features as part of the in-place
@@ -110,9 +117,9 @@ upgrade test.
   overlap; suit recognition is best-effort.
 - Monte Carlo is disabled while a split/double round is tracked and does not
   model re-splitting.
-- The aggregate initial SPLIT probability summary still uses a two-hand,
-  no-re-split approximation; per-hand split analysis uses the configured split
-  context.
+- The aggregate SPLIT probability summary still uses a two-hand, no-re-split
+  approximation; it is marked with `≈` and an explicit note in the UI, while
+  per-hand split EV uses the configured split context.
 - Re-split EV uses the remaining round-wide budget but not joint contention with
   other unfinished hands.
 - Windows installer testing is automated on a clean GitHub runner; the local

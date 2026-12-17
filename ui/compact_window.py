@@ -301,15 +301,21 @@ class CompactWindow(LocalizedMixin, QWidget):
         self.action_label.setStyleSheet(f"color: {theme.action_color(recommended)};")
         self.ev_label.setText(t("compact.ev", ev=analysis.recommended_ev))
         summary = analysis.summary
-        self.detail_label.setText(
-            t(
-                "compact.win_bust",
-                win=f"{summary.p_win * 100:.1f}",
-                bust=f"{summary.p_bust * 100:.1f}",
+        if summary:
+            key = (
+                "compact.win_bust_approx"
+                if analysis.summary_approximate
+                else "compact.win_bust"
             )
-            if summary
-            else localized_explanation(analysis)
-        )
+            self.detail_label.setText(
+                t(
+                    key,
+                    win=f"{summary.p_win * 100:.1f}",
+                    bust=f"{summary.p_bust * 100:.1f}",
+                )
+            )
+        else:
+            self.detail_label.setText(localized_explanation(analysis))
 
     # ------------------------------------------------------------------
     def _toggle_topmost(self) -> None:

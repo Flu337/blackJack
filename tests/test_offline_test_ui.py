@@ -169,6 +169,21 @@ def test_repeated_detection_does_not_duplicate(page) -> None:
     ]
 
 
+def test_offline_test_marks_split_probability_summary_approximate(page):
+    widget, _state, _settings = page
+    widget.detections["player"] = [
+        CardDetection(0, (0, 0, 150, 210), "8", 1.0, 0.5, False, "spades", 1.0),
+        CardDetection(1, (160, 0, 150, 210), "8", 1.0, 0.5, False, "hearts", 1.0),
+    ]
+    widget.detections["dealer"] = [
+        CardDetection(0, (0, 0, 150, 210), "6", 1.0, 0.5, False, "clubs", 1.0),
+    ]
+    widget._refresh_all()
+    text = widget.final_label.text()
+    assert "≈ " in text
+    assert t("table.split_probability_approx") in text
+
+
 def test_import_png_and_jpeg(page, tmp_path, qapp, monkeypatch) -> None:
     widget, _state, _settings = page
     source = QImage(str(EXAMPLE_PATH))

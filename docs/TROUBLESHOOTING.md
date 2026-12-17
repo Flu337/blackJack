@@ -128,9 +128,10 @@ frequency is historical data, not a prediction.
 
 SPLIT creates independent interactive hands and DOUBLE locks a hand after
 exactly one card. Monte Carlo is unavailable during tracked split/double play
-and does not model re-splitting. The initial split probability summary still
-uses a two-hand, no-re-split approximation. See the [User Guide](USER_GUIDE.md#split-and-double-play)
-for the expected workflow.
+and does not model re-splitting. The aggregate SPLIT probability summary uses a
+two-hand, no-re-split approximation; it is marked with `≈` and an explicit note
+in the table, compact overlay and offline Test Recognition summary. See the
+[User Guide](USER_GUIDE.md#split-and-double-play) for the expected workflow.
 
 ## Sessions, history and data
 

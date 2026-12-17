@@ -160,6 +160,50 @@ def test_split_ui_builds_two_hands_and_supports_active_selection(window, qapp, m
     assert any(button.isEnabled() for button in win.table.action_buttons.values())
 
 
+def test_split_probability_summary_is_visibly_approximate(window, qapp):
+    win, _db = window
+    win.state.add_card_to("player", "8")
+    win.state.add_card_to("player", "8")
+    _dealer_upcard(win, "6")
+    qapp.processEvents()
+
+    analysis = win.state.analysis()
+    assert analysis is not None
+    assert analysis.recommended == "SPLIT"
+    assert analysis.summary_approximate
+    table = win.table
+    assert table.split_approx_note.isVisible()
+    assert table.split_approx_note.text() == t("table.split_probability_approx")
+    for key in ("win", "loss", "push", "bust"):
+        assert table.metric_values[key].text().startswith("≈ ")
+        assert table.bars[key].value_label.text().startswith("≈ ")
+    win.compact.refresh(win.state)
+    expected = t(
+        "compact.win_bust_approx",
+        win=f"{analysis.summary.p_win * 100:.1f}",
+        bust=f"{analysis.summary.p_bust * 100:.1f}",
+    )
+    assert win.compact.detail_label.text() == expected
+
+    win.state.new_round()
+    win.state.add_card_to("player", "10")
+    win.state.add_card_to("player", "6")
+    _dealer_upcard(win, "6")
+    qapp.processEvents()
+    normal = win.state.analysis()
+    assert normal is not None
+    assert not normal.summary_approximate
+    assert not table.split_approx_note.isVisible()
+    assert not table.metric_values["win"].text().startswith("≈ ")
+    assert not table.bars["win"].value_label.text().startswith("≈ ")
+    win.compact.refresh(win.state)
+    assert win.compact.detail_label.text() == t(
+        "compact.win_bust",
+        win=f"{normal.summary.p_win * 100:.1f}",
+        bust=f"{normal.summary.p_bust * 100:.1f}",
+    )
+
+
 def test_tracked_end_round_dialog_uses_aggregate_settlement(window, qapp):
     win, _db = window
     state = win.state

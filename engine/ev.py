@@ -72,6 +72,7 @@ class ActionEval:
     available: bool
     reason: str = ""
     summary: OutcomeProbs | None = None
+    summary_approximate: bool = False
 
 
 @dataclass
@@ -97,6 +98,18 @@ class Analysis:
         if self.recommended is None:
             return 0.0
         return self.actions[self.recommended].ev
+
+    @property
+    def summary_approximate(self) -> bool:
+        """Whether the displayed probability summary is an approximation.
+
+        The SPLIT action EV includes the configured round-wide split budget and
+        re-split choices, but its probability summary is a two-hand,
+        no-re-split approximation.  The UI must not label that summary as exact.
+        """
+        if self.recommended is None:
+            return False
+        return self.actions[self.recommended].summary_approximate
 
     @property
     def available_actions(self) -> list[str]:
@@ -776,6 +789,8 @@ def analyze(
 
     def action_summary(action_name: str) -> OutcomeProbs:
         if action_name == "SPLIT":
+            # Display-only approximation: two hands, no later re-split.
+            # The SPLIT EV above still applies the configured round-wide budget.
             per_hand = ev.split_hand_total_distribution(player_cards[0].value)
             return _split_outcome_probs(per_hand, dealer_dist.probs, payout)
         if action_name == "SURRENDER":
@@ -793,6 +808,7 @@ def analyze(
     for action_name, action_eval in actions.items():
         if action_eval.available:
             action_eval.summary = action_summary(action_name)
+            action_eval.summary_approximate = action_name == "SPLIT"
 
     available = [a for a in ACTIONS if actions[a].available]
     recommended = max(available, key=lambda a: (actions[a].ev, -_action_priority(a)))
