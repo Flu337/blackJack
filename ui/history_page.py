@@ -136,7 +136,7 @@ class HistoryPage(LocalizedMixin, QWidget):
                 created,
                 record.player_text,
                 record.dealer_text,
-                str(record.player_total),
+                record.player_total_text,
                 record.action,
                 record.recommended or "",
                 outcome_label(record.outcome),

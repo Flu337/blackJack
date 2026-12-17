@@ -603,6 +603,46 @@ QPushButton[role="icon"]:checked {{
     background: #2a332f;
     border-color: {ACCENT};
 }}
+QFrame#handPanel {{
+    background: rgba(9, 23, 19, 0.55);
+    border: 1px solid rgba(216, 201, 162, 0.22);
+    border-radius: 8px;
+}}
+QFrame#handPanel[active="true"] {{
+    background: rgba(200, 165, 98, 0.09);
+    border: 2px solid {ACCENT};
+}}
+QPushButton[role="handSelect"] {{
+    background: transparent;
+    border: none;
+    color: {TEXT};
+    font-size: 9pt;
+    font-weight: 700;
+    text-align: left;
+    padding: 1px 2px;
+}}
+QPushButton[role="handSelect"]:hover {{
+    color: {ACCENT_HOVER};
+}}
+QLabel#handBadge {{
+    color: {TEXT_MUTED};
+    font-size: 7.5pt;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}}
+QLabel#handBadge[tone="good"] {{
+    color: {GREEN};
+    background: rgba(130, 173, 145, 0.10);
+    border-color: rgba(130, 173, 145, 0.55);
+}}
+QLabel#handBadge[tone="warn"] {{
+    color: {GOLD};
+    background: rgba(200, 165, 98, 0.10);
+    border-color: rgba(200, 165, 98, 0.50);
+}}
 """
 
 

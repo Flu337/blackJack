@@ -733,6 +733,12 @@ class RecognitionPage(LocalizedMixin, QWidget):
     def _apply_target(
         self, target: str, *, confirm_all: bool, notify: bool = True
     ) -> SyncPlan:
+        if target == "player" and self.state.tracked_play:
+            text = t("recognition.apply_blocked")
+            self._set_status_text(text)
+            if notify:
+                self.message.emit(text)
+            return SyncPlan()
         detections = (
             self._current_detections(target)
             if confirm_all
